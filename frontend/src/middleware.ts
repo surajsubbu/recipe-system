@@ -22,6 +22,8 @@ const isPublicRoute = createRouteMatcher([
   "/manifest.json",
   "/sw.js",
   "/workbox-(.*)",
+  // Android app verification (assetlinks.json for the APK/TWA wrapper)
+  "/.well-known/(.*)",
 ]);
 
 export default clerkMiddleware((auth, req) => {

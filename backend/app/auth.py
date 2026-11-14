@@ -10,6 +10,7 @@ Flow:
 JWKS are cached for JWKS_CACHE_TTL seconds; cache is invalidated on key-miss
 so rolling Clerk key rotations are handled transparently.
 """
+import logging
 import os
 import time
 from typing import Optional
@@ -20,12 +21,15 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import User, UserRole
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 CLERK_JWKS_URL: str = os.getenv(
     "CLERK_JWKS_URL",
@@ -139,17 +143,89 @@ async def get_current_user(
     user = result.scalar_one_or_none()
 
     if user is None:
-        # Auto-provision the user from Clerk metadata
-        email: str = (
-            payload.get("email")
-            or payload.get("primary_email_address_id", "")
-            or f"{clerk_id}@noemail.local"
+        # Auto-provision on first login. Clerk's default session token has no
+        # email claim, so the profile comes from the Clerk Backend API.
+        profile = await _fetch_clerk_profile(clerk_id) or {}
+        email = profile.get("email") or payload.get("email") or f"{clerk_id}@noemail.local"
+        user = User(
+            clerk_id=clerk_id,
+            email=email,
+            display_name=profile.get("name"),
+            role=profile.get("role") or UserRole.user,
         )
-        user = User(clerk_id=clerk_id, email=email, role=UserRole.user)
-        db.add(user)
-        await db.flush()  # get the generated id without committing
+        try:
+            async with db.begin_nested():
+                db.add(user)
+        except IntegrityError:
+            # Two first requests raced (or the email already exists) — use the winner
+            result = await db.execute(select(User).where(User.clerk_id == clerk_id))
+            user = result.scalar_one_or_none()
+            if user is None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="An account with this email already exists",
+                )
+        _profile_synced_at[clerk_id] = time.monotonic()
+    elif time.monotonic() - _profile_synced_at.get(clerk_id, 0) > _PROFILE_SYNC_SECONDS:
+        await _sync_profile(user, db)
 
     return user
+
+
+# ─── Clerk profile sync (email, name, role from public metadata) ─────────────
+
+_PROFILE_SYNC_SECONDS = 600
+_profile_synced_at: dict[str, float] = {}
+
+
+async def _fetch_clerk_profile(clerk_id: str) -> Optional[dict]:
+    """
+    {email, name, role} from the Clerk Backend API, or None when Clerk is
+    unreachable or CLERK_SECRET_KEY isn't set. role is set only when the
+    user's Clerk public_metadata contains {"role": "admin"|"user"}.
+    """
+    secret = os.getenv("CLERK_SECRET_KEY", "")
+    if not secret:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            resp = await client.get(
+                f"https://api.clerk.com/v1/users/{clerk_id}",
+                headers={"Authorization": f"Bearer {secret}"},
+            )
+        resp.raise_for_status()
+        data = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Clerk profile fetch failed for %s: %s", clerk_id, exc)
+        return None
+
+    primary_id = data.get("primary_email_address_id")
+    emails = data.get("email_addresses") or []
+    email = next((e.get("email_address") for e in emails if e.get("id") == primary_id), None)
+    email = email or (emails[0].get("email_address") if emails else None)
+    name = " ".join(p for p in (data.get("first_name"), data.get("last_name")) if p) or data.get("username")
+    role_raw = str((data.get("public_metadata") or {}).get("role", "")).lower()
+    role = UserRole(role_raw) if role_raw in UserRole.__members__ else None
+    return {"email": email, "name": name, "role": role}
+
+
+async def _sync_profile(user: User, db: AsyncSession) -> None:
+    """Refresh placeholder emails, names and Clerk-assigned roles every few minutes."""
+    _profile_synced_at[user.clerk_id] = time.monotonic()
+    profile = await _fetch_clerk_profile(user.clerk_id)
+    if not profile:
+        return
+    try:
+        async with db.begin_nested():
+            if profile["email"] and user.email.endswith("@noemail.local"):
+                user.email = profile["email"]
+            if profile["name"] and not user.display_name:
+                user.display_name = profile["name"]
+            if profile["role"] and user.role != profile["role"]:
+                logger.info("Role for %s synced from Clerk: %s", user.email, profile["role"].value)
+                user.role = profile["role"]
+    except IntegrityError:
+        logger.warning("Could not sync Clerk email for user %d (already used by another account)", user.id)
 
 
 async def require_admin(current_user: User = Depends(get_current_user)) -> User:
@@ -160,3 +236,14 @@ async def require_admin(current_user: User = Depends(get_current_user)) -> User:
             detail="Admin privileges required",
         )
     return current_user
+
+
+def assert_can_view_recipe(recipe, user: User) -> None:
+    """
+    404 unless the user owns the recipe (or is an admin). Used by every route
+    that takes a recipe id, so other users' recipes can't be read indirectly
+    (shopping list, meal plan, collections).
+    """
+    if recipe is None or (recipe.owner_id != user.id and user.role != UserRole.admin):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recipe not found")
+

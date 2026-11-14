@@ -14,8 +14,6 @@ const FALLBACK_CUISINES = [
   { label: "🍜 Asian", q: "asian" },
   { label: "🌮 Mexican", q: "mexican" },
   { label: "🫕 Indian", q: "indian" },
-  { label: "🥗 Healthy", q: "healthy" },
-  { label: "⚡ Quick", q: "quick" },
 ];
 
 const CUISINE_EMOJIS: Record<string, string> = {
@@ -23,6 +21,7 @@ const CUISINE_EMOJIS: Record<string, string> = {
   chinese: "🥡", japanese: "🍣", thai: "🍛", french: "🥐",
   greek: "🥙", korean: "🍲", mediterranean: "🫒", american: "🍔",
   spanish: "🥘", vietnamese: "🍜", "middle eastern": "🧆",
+  german: "🥨", malaysian: "🍢", "south indian": "🍛",
 };
 
 function greeting() {

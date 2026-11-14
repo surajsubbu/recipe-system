@@ -48,6 +48,37 @@ async def _get_recipe_or_404(recipe_id: int, db: AsyncSession) -> Recipe:
     return recipe
 
 
+async def _prepare_ingredients(items: list, previous: dict) -> list[dict]:
+    """
+    Ingredient rows ready to insert. Keeps the stored normalized_name/parent/category
+    for names that didn't change; normalizes new or renamed ingredients via
+    the dictionary / normalizer agent.
+    """
+    from starlette.concurrency import run_in_threadpool  # noqa: PLC0415
+
+    from app.agents.normalizer_agent import normalize_ingredients  # noqa: PLC0415
+    from app.utils.text import canonical_unit  # noqa: PLC0415
+
+    rows = []
+    for item in items:
+        row = item.model_dump()
+        row["unit"] = canonical_unit(row.get("unit"))
+        # Only trust stored values for names that didn't change
+        kept = previous.get(row["name"].strip().lower())
+        row["normalized_name"], row["parent_name"], row["category"] = kept if kept else (None, None, None)
+        rows.append(row)
+
+    todo = [r["name"] for r in rows if not (r.get("normalized_name") and r.get("category"))]
+    if todo:
+        results = await run_in_threadpool(normalize_ingredients, todo)
+        by_name = {r.original_name: r for r in results}
+        for row in rows:
+            norm = by_name.get(row["name"])
+            if norm and not (row.get("normalized_name") and row.get("category")):
+                row["normalized_name"], row["parent_name"], row["category"] = norm.normalized_name, norm.parent, norm.category
+    return rows
+
+
 def _assert_can_modify(recipe: Recipe, user: User) -> None:
     if recipe.owner_id != user.id and user.role != UserRole.admin:
         raise HTTPException(
@@ -153,8 +184,14 @@ async def list_tags(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return all tags (for filter UI)."""
-    result = await db.execute(select(Tag).order_by(Tag.name))
+    """Tags used on the current user's recipes (for the filter UI)."""
+    result = await db.execute(
+        select(Tag)
+        .join(Tag.recipes)
+        .where(Recipe.owner_id == current_user.id)
+        .distinct()
+        .order_by(Tag.name)
+    )
     return result.scalars().all()
 
 
@@ -166,17 +203,42 @@ async def cookable_recipes(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return recipes the user can cook based on their pantry contents."""
-    # Fetch all pantry normalized names for current user
-    pantry_result = await db.execute(
-        select(PantryItem.normalized_name).where(PantryItem.owner_id == current_user.id)
-    )
-    pantry_set = set(row[0].lower() for row in pantry_result.all() if row[0])
+    """
+    Return recipes the user can cook based on their pantry contents.
 
-    if not pantry_set:
+    Names on both sides are resolved to the canonical ingredient ("Onions" and
+    "red onion" both mean "onion"). Basics (salt, oil, water…) are assumed to
+    be in the kitchen, so they neither count for nor against a recipe. Pantry
+    rows that are expired or used up (quantity 0) are ignored. Ranked by match,
+    then fewest missing, then how many soon-to-expire items the recipe uses.
+    """
+    from datetime import date, timedelta  # noqa: PLC0415
+    from app.services.ingredients import resolve  # noqa: PLC0415
+
+    def canon(name: Optional[str]) -> Optional[str]:
+        if not name or not name.strip():
+            return None
+        info = resolve(name.strip().lower())
+        return info.name if info else name.strip().lower()
+
+    today = date.today()
+    soon = today + timedelta(days=3)
+    pantry_result = await db.execute(
+        select(PantryItem).where(PantryItem.owner_id == current_user.id)
+    )
+    pantry: dict[str, bool] = {}        # canonical name → expiring soon?
+    for row in pantry_result.scalars().all():
+        if (row.quantity is not None and row.quantity <= 0) or (
+            row.expires_on and row.expires_on < today
+        ):
+            continue
+        name = canon(row.normalized_name)
+        if name:
+            pantry[name] = pantry.get(name, False) or bool(row.expires_on and row.expires_on <= soon)
+
+    if not pantry:
         return []
 
-    # Fetch all recipes with ingredients (only current user's)
     recipes_result = await db.execute(
         select(Recipe).options(
             selectinload(Recipe.ingredients),
@@ -187,24 +249,32 @@ async def cookable_recipes(
 
     cookable = []
     for recipe in all_recipes:
-        ingredients = recipe.ingredients
-        total = len(ingredients)
-        if total == 0:
+        matched = 0
+        urgent = 0
+        missing: list[str] = []
+        for ing in recipe.ingredients:
+            if ing.category == "basics":
+                continue
+            # Pantry "cheese" covers a recipe asking for cheddar
+            hit = next(
+                (n for n in (canon(ing.normalized_name or ing.name), canon(ing.parent_name)) if n and n in pantry),
+                None,
+            )
+            if hit:
+                matched += 1
+                urgent += pantry[hit]
+            else:
+                missing.append(ing.normalized_name or ing.name)
+        total = matched + len(missing)
+        if matched == 0 or total < 2:
             continue
-        matched = sum(
-            1 for ing in ingredients
-            if ing.normalized_name and ing.normalized_name.lower() in pantry_set
-        )
-        if matched == 0:
-            continue
-        match_pct = matched / total
-        cookable.append((recipe, match_pct, matched, total))
+        cookable.append((recipe, matched / total, matched, total, missing, urgent))
 
-    # Sort by match percentage descending
-    cookable.sort(key=lambda x: x[1], reverse=True)
+    # Best match first; ties go to fewer missing, then more expiring items used up
+    cookable.sort(key=lambda x: (-x[1], len(x[4]), -x[5]))
 
     results = []
-    for recipe, match_pct, matched, total in cookable[:limit]:
+    for recipe, match_pct, matched, total, missing, _urgent in cookable[:limit]:
         results.append(CookableRecipe(
             id=recipe.id,
             title=recipe.title,
@@ -222,6 +292,7 @@ async def cookable_recipes(
             match_percentage=match_pct,
             matched_ingredients=matched,
             total_ingredients=total,
+            missing_ingredients=missing,
         ))
     return results
 
@@ -267,8 +338,8 @@ async def create_recipe(
     db.add(recipe)
     await db.flush()  # get recipe.id before adding children
 
-    for ing in data.ingredients:
-        db.add(Ingredient(recipe_id=recipe.id, **ing.model_dump()))
+    for ing in await _prepare_ingredients(data.ingredients, previous={}):
+        db.add(Ingredient(recipe_id=recipe.id, **ing))
 
     for step in data.steps:
         db.add(Step(recipe_id=recipe.id, **step.model_dump()))
@@ -291,22 +362,30 @@ async def update_recipe(
     recipe = await _get_recipe_or_404(recipe_id, db)
     _assert_can_modify(recipe, current_user)
 
-    # Update scalar fields (skip None — partial update)
+    # Update scalar fields that were sent (partial update); an explicit null
+    # clears the field, except title which is required.
     scalar_fields = ["title", "description", "source_url", "secondary_source_url",
                      "image_url", "cook_time_minutes", "prep_time_minutes", "servings",
                      "calories_per_serving", "cuisine", "difficulty"]
     for field in scalar_fields:
+        if field not in data.model_fields_set:
+            continue
         value = getattr(data, field)
-        if value is not None:
-            setattr(recipe, field, value)
+        if value is None and field == "title":
+            continue
+        setattr(recipe, field, value)
 
-    # Replace ingredient list
+    # Replace ingredient list, keeping normalization for unchanged names
     if data.ingredients is not None:
+        previous = {
+            ing.name.strip().lower(): (ing.normalized_name, ing.parent_name, ing.category)
+            for ing in recipe.ingredients
+        }
         for ing in list(recipe.ingredients):
             await db.delete(ing)
         await db.flush()
-        for ing in data.ingredients:
-            db.add(Ingredient(recipe_id=recipe.id, **ing.model_dump()))
+        for ing in await _prepare_ingredients(data.ingredients, previous):
+            db.add(Ingredient(recipe_id=recipe.id, **ing))
 
     # Replace step list
     if data.steps is not None:
@@ -337,4 +416,8 @@ async def delete_recipe(
     if not recipe:
         raise HTTPException(status_code=404, detail="Recipe not found")
     _assert_can_modify(recipe, current_user)
+    image_url = recipe.image_url
     await db.execute(delete(Recipe).where(Recipe.id == recipe_id))
+
+    from app.services.media import delete_image  # noqa: PLC0415
+    delete_image(image_url)

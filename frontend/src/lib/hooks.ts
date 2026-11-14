@@ -19,44 +19,64 @@ export function useDebounce<T>(value: T, delay: number): T {
 /**
  * Screen Wake Lock — keeps the display on while active.
  * Returns { supported, active, request, release }.
+ *
+ * The browser drops the lock whenever the page is hidden (app switch, screen
+ * off); while the caller still wants it, it's re-acquired when visible again.
  */
 export function useWakeLock() {
-  const [supported] = useState(() => "wakeLock" in navigator);
+  const [supported, setSupported] = useState(false);
   const [active, setActive] = useState(false);
   const lockRef = useRef<WakeLockSentinel | null>(null);
+  const wantedRef = useRef(false);
 
-  async function request() {
-    if (!supported) return;
+  // navigator doesn't exist during server rendering
+  useEffect(() => {
+    setSupported(typeof navigator !== "undefined" && "wakeLock" in navigator);
+  }, []);
+
+  async function acquire() {
+    if (lockRef.current || typeof navigator === "undefined" || !("wakeLock" in navigator)) return;
     try {
-      lockRef.current = await navigator.wakeLock.request("screen");
+      const lock = await navigator.wakeLock.request("screen");
+      lockRef.current = lock;
       setActive(true);
-      lockRef.current.addEventListener("release", () => setActive(false));
+      lock.addEventListener("release", () => {
+        if (lockRef.current === lock) lockRef.current = null;
+        setActive(false);
+      });
     } catch {
-      // permission denied or page not visible
+      // permission denied or page not visible — retried on next visibility change
     }
+  }
+
+  /** Returns true if the screen will actually stay on */
+  async function request(): Promise<boolean> {
+    wantedRef.current = true;
+    await acquire();
+    return lockRef.current !== null;
   }
 
   async function release() {
+    wantedRef.current = false;
     try {
       await lockRef.current?.release();
-      lockRef.current = null;
-      setActive(false);
     } catch {
       // ignore
     }
+    lockRef.current = null;
+    setActive(false);
   }
 
-  // Re-acquire on visibility change (browser auto-releases on tab switch)
   useEffect(() => {
-    if (!active) return;
     function onVisible() {
-      if (document.visibilityState === "visible" && !lockRef.current) {
-        request();
-      }
+      if (document.visibilityState === "visible" && wantedRef.current) acquire();
     }
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      lockRef.current?.release().catch(() => {});
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return { supported, active, request, release };
 }

@@ -3,15 +3,17 @@
 
 GET  /users/me           → own profile
 GET  /users              → list all users        (admin only)
-PUT  /users/{id}/role    → change a user's role  (admin only)
-POST /users/invite       → placeholder (send Clerk invite email)
+PUT  /users/{id}/role    → change a user's role  (admin only; PATCH also accepted)
+POST /users/invite       → send a Clerk invitation email (admin only)
 """
 import logging
 import os
-from typing import List
+import re
+from typing import List, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,7 +49,7 @@ async def list_users(
 
 # ─── PUT /users/{id}/role ─────────────────────────────────────────────────────
 
-@router.put("/{user_id}/role", response_model=UserOut)
+@router.api_route("/{user_id}/role", methods=["PUT", "PATCH"], response_model=UserOut)
 async def update_user_role(
     user_id: int,
     data: UserRoleUpdate,
@@ -73,19 +75,39 @@ async def update_user_role(
 
 # ─── POST /users/invite ───────────────────────────────────────────────────────
 
+_EMAIL_RX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class InviteRequest(BaseModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def looks_like_email(cls, v: str) -> str:
+        v = v.strip()
+        if not _EMAIL_RX.match(v):
+            raise ValueError("Enter a valid email address")
+        return v
+
+
 @router.post(
     "/invite",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Send a Clerk invitation email (admin only)",
 )
 async def invite_user(
-    email: str,
+    body: Optional[InviteRequest] = Body(default=None),
+    email_param: Optional[str] = Query(default=None, alias="email"),
     _admin: User = Depends(require_admin),
 ):
     """
     Sends a Clerk invitation via the Backend API.
+    Takes {"email": "..."} as JSON (or ?email= for older clients).
     Requires CLERK_SECRET_KEY to be set in the environment.
     """
+    email = body.email if body else (email_param or "").strip()
+    if not _EMAIL_RX.match(email):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
     clerk_secret = os.getenv("CLERK_SECRET_KEY", "")
     if not clerk_secret:
         raise HTTPException(

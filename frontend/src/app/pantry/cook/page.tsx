@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
-import { recipesApi } from "@/lib/api";
+import { recipesApi, pantryApi } from "@/lib/api";
 import type { CookableRecipe } from "@/lib/types";
 import { RecipeCard, RecipeCardSkeleton } from "@/components/RecipeCard";
 import { ArrowLeftIcon, BeakerIcon } from "@heroicons/react/24/outline";
@@ -22,17 +22,17 @@ export default function CookFromPantryPage() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [pantryEmpty, setPantryEmpty] = useState(false);
+  const [pantryCount, setPantryCount] = useState<number | null>(null);
 
   useEffect(() => {
     (async () => {
       try {
         const token = await getToken();
-        const data = await recipesApi.cookable(token, 50);
-        if (data.length === 0) {
-          // Could be empty pantry or no matches — check with a small heuristic
-          setPantryEmpty(true);
-        }
+        const [data, pantry] = await Promise.all([
+          recipesApi.cookable(token, 50),
+          pantryApi.list(token),
+        ]);
+        setPantryCount(Object.values(pantry).reduce((n, items) => n + items.length, 0));
         setRecipes(data);
       } catch {
         setError("Failed to load cookable recipes.");
@@ -45,7 +45,7 @@ export default function CookFromPantryPage() {
   const filtered = recipes.filter((r) => r.match_percentage >= filter);
 
   return (
-    <div className="pb-nav mx-auto max-w-3xl px-4 pt-6">
+    <div className="mx-auto max-w-3xl px-4 pt-6">
       {/* Header */}
       <div className="mb-6">
         <Link
@@ -55,7 +55,7 @@ export default function CookFromPantryPage() {
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
           Pantry
         </Link>
-        <h1 className="text-2xl font-bold text-foreground">What can I cook?</h1>
+        <h1 className="text-2xl font-bold text-foreground">What can I cook tonight?</h1>
         {recipes.length > 0 && (
           <p className="mt-0.5 text-sm text-muted-foreground">
             {recipes.length} recipe{recipes.length !== 1 ? "s" : ""} match your pantry
@@ -97,7 +97,7 @@ export default function CookFromPantryPage() {
             <RecipeCardSkeleton key={i} />
           ))}
         </div>
-      ) : pantryEmpty && recipes.length === 0 ? (
+      ) : pantryCount === 0 ? (
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <BeakerIcon className="mb-3 h-16 w-16 text-muted-foreground/30" aria-hidden="true" />
           <p className="text-lg font-semibold text-foreground">Your pantry is empty</p>
@@ -113,26 +113,42 @@ export default function CookFromPantryPage() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-24 text-center">
-          <p className="text-lg font-semibold text-foreground">No recipes at this threshold</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Try a lower match filter, or add more pantry items and recipes
+          <p className="text-lg font-semibold text-foreground">
+            {recipes.length === 0 ? "No recipes match your pantry yet" : "No recipes at this threshold"}
           </p>
-          <button
-            onClick={() => setFilter(0)}
-            className="mt-4 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-          >
-            Show All Matches
-          </button>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {recipes.length === 0
+              ? "Add more pantry items, or save more recipes"
+              : "Try a lower match filter, or add more pantry items and recipes"}
+          </p>
+          {recipes.length > 0 && (
+            <button
+              onClick={() => setFilter(0)}
+              className="mt-4 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+            >
+              Show All Matches
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {filtered.map((recipe) => (
-            <RecipeCard
-              key={recipe.id}
-              recipe={recipe}
-              matchPercentage={recipe.match_percentage * 100}
-              className="animate-fade-up"
-            />
+            <div key={recipe.id} className="flex flex-col gap-1.5">
+              <RecipeCard
+                recipe={recipe}
+                matchPercentage={recipe.match_percentage * 100}
+                className="animate-fade-up"
+              />
+              <p className="px-1 text-xs leading-snug text-muted-foreground">
+                {recipe.missing_ingredients.length === 0
+                  ? "You have everything"
+                  : `Missing: ${recipe.missing_ingredients.slice(0, 3).join(", ")}${
+                      recipe.missing_ingredients.length > 3
+                        ? ` +${recipe.missing_ingredients.length - 3} more`
+                        : ""
+                    }`}
+              </p>
+            </div>
           ))}
         </div>
       )}

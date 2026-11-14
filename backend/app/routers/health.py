@@ -12,7 +12,10 @@ import os
 import time
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from app.auth import require_admin
+from app.models import User
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +32,8 @@ async def health_check():
 
 # ─── Detailed system health ───────────────────────────────────────────────────
 
-@router.get("/health/detailed", summary="Full system health report")
-async def detailed_health():
+@router.get("/health/detailed", summary="Full system health report (admin only)")
+async def detailed_health(_admin: User = Depends(require_admin)):
     """
     Check every dependency and return a status dict.
     Always returns HTTP 200 — callers should read the individual `status` fields.
@@ -52,8 +55,10 @@ async def detailed_health():
     # ── Celery workers ────────────────────────────────────────────────────────
     checks["celery"] = _check_celery()
 
-    # ── Ollama ────────────────────────────────────────────────────────────────
-    checks["ollama"] = _check_ollama()
+    # ── Ollama (optional compose profile) ─────────────────────────────────────
+    from app.services.ollama import OLLAMA_ENABLED  # noqa: PLC0415
+    if OLLAMA_ENABLED:
+        checks["ollama"] = _check_ollama()
 
     # ── Whisper model ─────────────────────────────────────────────────────────
     checks["whisper"] = _check_whisper()

@@ -89,7 +89,7 @@ export default function RootLayout({
       <html lang="en" className="dark">
         <body className={`${barlowCondensed.variable} ${ibmPlexSans.variable} antialiased`}>
           <NavBar />
-          <main className="pb-16 md:ml-56 md:pb-0">
+          <main className="pb-nav md:ml-56 md:pb-0">
             {children}
           </main>
         </body>

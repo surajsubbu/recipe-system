@@ -1,10 +1,12 @@
 """
 Normalizer agent — takes raw ingredient names and returns:
-  • normalized_name  — canonical, lowercase, singular form  (e.g. "garlic")
-  • category         — grocery aisle category                (e.g. "produce")
+  • normalized_name  — canonical, lowercase form            (e.g. "cumin seeds")
+  • category         — shopping category slug               (e.g. "whole_spices")
+  • parent           — family on the shopping list, or None (e.g. "cheese" for "feta")
 
-Uses the BALANCED model (mistral-7b) for cost-efficiency; processes in
-batches of 30 to keep prompts within token limits.
+Known ingredients are resolved from the curated dictionary
+(app/data/ingredients.json via app.services.ingredients). Only unknown names
+go to the BALANCED model, in batches of 30.
 """
 import json
 import logging
@@ -12,6 +14,7 @@ import re
 from dataclasses import dataclass
 
 from app.agents.openrouter import BALANCED_MODEL, chat_complete
+from app.services.ingredients import CATEGORIES, lookup, resolve, valid_category
 
 logger = logging.getLogger(__name__)
 
@@ -22,46 +25,45 @@ class NormalizationResult:
     original_name: str
     normalized_name: str
     category: str
+    parent: str | None = None
 
 
 # ─── Grocery categories ───────────────────────────────────────────────────────
 
-GROCERY_CATEGORIES = [
-    "produce",       # fresh fruit & vegetables
-    "dairy",         # milk, cheese, eggs, butter
-    "meat",          # beef, pork, chicken, etc.
-    "seafood",       # fish, shrimp, etc.
-    "pantry",        # canned goods, pasta, rice, oils
-    "spices",        # herbs, spices, extracts
-    "bakery",        # flour, bread, sugar, yeast
-    "frozen",        # frozen vegetables, ice cream
-    "beverages",     # stock, wine, juice
-    "condiments",    # sauces, vinegar, mustard
-    "other",         # anything that doesn't fit
-]
+GROCERY_CATEGORIES = list(CATEGORIES)
 
-_CATEGORIES_STR = ", ".join(GROCERY_CATEGORIES)
+_CATEGORIES_STR = "\n".join(
+    f"  - {slug}: {meta['label']}" for slug, meta in CATEGORIES.items()
+)
 
 _BATCH_SIZE = 30
 
 # ─── Normalisation prompt ─────────────────────────────────────────────────────
 
 _PROMPT_TEMPLATE = """\
-Normalize these ingredient names for a grocery shopping list.
+Normalize these ingredient names for a shopping list. The kitchen cooks a lot
+of Indian food, so use Indian ingredient knowledge (dals, masalas, tempering spices).
 
 For each ingredient:
-1. Normalize to singular, lowercase, no preparation notes or brand names
-   Examples:
-   - "2 large cloves garlic, minced"  → "garlic"
-   - "unsalted Kerrygold butter"      → "butter"
-   - "fresh flat-leaf parsley"        → "parsley"
-   - "Heinz tomato ketchup"           → "ketchup"
+1. Give a canonical lowercase name without amounts, preparation notes or brands.
+   Keep the FORM when it changes what you buy:
+   - "cumin seeds" and "cumin powder" are different; "coriander leaves" and
+     "coriander powder" are different; "dried red chilli" and "chilli powder" are different.
+   - Keep plant-based markers: "soy yogurt", "vegan cream", "oat milk" (never just "yogurt"/"cream"/"milk").
+   - Spell chilli with two l's.
+   Examples: "2 large cloves garlic, minced" → "garlic"; "Heinz tomato ketchup" → "ketchup".
 
-2. Assign ONE grocery category from: {categories}
+2. Give the parent: the generic family you'd group it under on a shopping list,
+   or null if it is already generic. Never replace the specific name with it.
+   Examples: "feta cheese" → "cheese"; "basmati rice" → "rice"; "sesame oil" → "oil"; "garlic" → null.
 
-Return a JSON array — one object per ingredient in the SAME ORDER:
+3. Assign ONE category slug from:
+{categories}
+   Water, salt, sugar and cooking oil are "basics". Stock/broth is "condiments".
+
+Return a JSON array with one object per ingredient:
 [
-  {{"original": "<original name>", "normalized": "<cleaned name>", "category": "<category>"}},
+  {{"original": "<original name exactly as given>", "normalized": "<canonical name>", "parent": "<family or null>", "category": "<slug>"}},
   ...
 ]
 
@@ -76,22 +78,31 @@ Ingredients to normalize:
 
 def normalize_ingredients(ingredient_names: list[str]) -> list[NormalizationResult]:
     """
-    Normalize ingredient names and assign grocery categories.
+    Normalize ingredient names and assign shopping categories.
 
-    Processes in batches of 30 to stay within prompt token limits.
-    Falls back gracefully on any API or parsing failure.
+    Dictionary hits are resolved locally; the rest go to the LLM in batches
+    of 30. Falls back gracefully on any API or parsing failure. Results are
+    returned in input order.
     """
     if not ingredient_names:
         return []
 
-    results: list[NormalizationResult] = []
+    resolved: dict[str, NormalizationResult] = {}
+    unknown: list[str] = []
+    for name in ingredient_names:
+        hit = resolve(name)
+        if hit:
+            resolved[name] = NormalizationResult(name, hit.name, hit.category, hit.parent)
+        elif name not in unknown:
+            unknown.append(name)
 
-    for i in range(0, len(ingredient_names), _BATCH_SIZE):
-        batch = ingredient_names[i : i + _BATCH_SIZE]
-        batch_results = _normalize_batch(batch)
-        results.extend(batch_results)
+    for i in range(0, len(unknown), _BATCH_SIZE):
+        for result in _normalize_batch(unknown[i : i + _BATCH_SIZE]):
+            resolved[result.original_name] = result
+    if unknown:
+        logger.info("Normalizer: %d name(s) not in dictionary: %s", len(unknown), unknown)
 
-    return results
+    return [resolved[name] for name in ingredient_names]
 
 
 # ─── Internal helpers ────────────────────────────────────────────────────────
@@ -116,37 +127,40 @@ def _normalize_batch(names: list[str]) -> list[NormalizationResult]:
         logger.warning("Normalizer batch failed (%s) — using fallback", exc)
         return _fallback(names)
 
-    results: list[NormalizationResult] = []
-    for item, original in zip(parsed, names):
+    by_original: dict[str, dict] = {}
+    for position, item in enumerate(parsed):
         if not isinstance(item, dict):
-            results.append(NormalizationResult(
-                original_name=original,
-                normalized_name=original.lower().strip(),
-                category=_keyword_categorize(original),
-            ))
+            continue
+        key = str(item.get("original", "")).strip().lower()
+        if not key and position < len(names):
+            key = names[position].lower()      # model omitted "original"
+        by_original.setdefault(key, item)
+
+    results: list[NormalizationResult] = []
+    for original in names:
+        item = by_original.get(original.strip().lower())
+        if not item:
+            results.append(_fallback([original])[0])
             continue
         normalized_name = (item.get("normalized") or original).lower().strip()
-        category = _validate_category(item.get("category"))
-        # Second chance: if LLM returned "other", try keyword lookup
+        # The model's canonical name may itself be a dictionary entry
+        hit = resolve(normalized_name)
+        if hit:
+            results.append(NormalizationResult(original, hit.name, hit.category, hit.parent))
+            continue
+        category = valid_category(item.get("category"))
         if category == "other":
             category = _keyword_categorize(normalized_name)
-        results.append(
-            NormalizationResult(
-                original_name=original,
-                normalized_name=normalized_name,
-                category=category,
-            )
-        )
-
-    # Pad in case the model returned fewer items than sent
-    for name in names[len(results):]:
-        results.append(NormalizationResult(
-            original_name=name,
-            normalized_name=name.lower().strip(),
-            category=_keyword_categorize(name),
-        ))
-
+        results.append(NormalizationResult(original, normalized_name, category, _parent_name(item.get("parent"), normalized_name)))
     return results
+
+
+def _parent_name(parent, name: str) -> str | None:
+    """The model's family name as given (dictionary aliases are too specific to map onto); None if it repeats the name."""
+    p = str(parent or "").lower().strip()
+    if not p or p in ("null", "none") or p == name:
+        return None
+    return p
 
 
 def _extract_json_array(raw: str) -> list:
@@ -157,17 +171,10 @@ def _extract_json_array(raw: str) -> list:
             return data
     except json.JSONDecodeError:
         pass
-    match = re.search(r"\[.*\]", raw, re.DOTALL)
+    match = re.search(r"\[.*?\](?=\s*$)|\[.*\]", raw.strip(), re.DOTALL)
     if match:
         return json.loads(match.group())
     raise ValueError("No JSON array found in response")
-
-
-def _validate_category(cat: object) -> str:
-    """Return cat if it's a valid category string, else 'other'."""
-    if isinstance(cat, str) and cat.lower() in GROCERY_CATEGORIES:
-        return cat.lower()
-    return "other"
 
 
 def _fallback(names: list[str]) -> list[NormalizationResult]:
@@ -182,110 +189,30 @@ def _fallback(names: list[str]) -> list[NormalizationResult]:
     ]
 
 
-# ─── Deterministic keyword-based categorization ────────────────────────────
+# ─── Deterministic fallback categorization ────────────────────────────────────
 
-_KEYWORD_CATEGORIES: dict[str, str] = {
-    # Produce
-    "onion": "produce", "garlic": "produce", "tomato": "produce", "carrot": "produce",
-    "potato": "produce", "bell pepper": "produce", "pepper": "produce", "lettuce": "produce",
-    "spinach": "produce", "mushroom": "produce", "corn": "produce", "broccoli": "produce",
-    "cucumber": "produce", "avocado": "produce", "eggplant": "produce", "celery": "produce",
-    "zucchini": "produce", "kale": "produce", "cabbage": "produce", "pea": "produce",
-    "asparagus": "produce", "cauliflower": "produce", "sweet potato": "produce",
-    "squash": "produce", "beet": "produce", "radish": "produce", "turnip": "produce",
-    "green bean": "produce", "leek": "produce", "shallot": "produce", "scallion": "produce",
-    "green onion": "produce", "arugula": "produce", "chard": "produce", "fennel": "produce",
-    "artichoke": "produce", "okra": "produce", "jalape": "produce",
-    # Produce - fruits
-    "lemon": "produce", "lime": "produce", "orange": "produce", "apple": "produce",
-    "banana": "produce", "strawberry": "produce", "blueberry": "produce", "mango": "produce",
-    "pineapple": "produce", "grape": "produce", "cherry": "produce", "coconut": "produce",
-    "peach": "produce", "pear": "produce", "plum": "produce", "raspberry": "produce",
-    "cranberry": "produce", "fig": "produce", "pomegranate": "produce", "grapefruit": "produce",
-    # Dairy
-    "milk": "dairy", "cheese": "dairy", "butter": "dairy", "cream": "dairy",
-    "yogurt": "dairy", "parmesan": "dairy", "mozzarella": "dairy", "cheddar": "dairy",
-    "sour cream": "dairy", "cream cheese": "dairy", "ricotta": "dairy",
-    "gouda": "dairy", "brie": "dairy", "feta": "dairy", "goat cheese": "dairy",
-    "egg": "dairy", "eggs": "dairy", "whipping cream": "dairy", "half and half": "dairy",
-    "heavy cream": "dairy", "buttermilk": "dairy", "ghee": "dairy",
-    # Meat
-    "chicken": "meat", "beef": "meat", "pork": "meat", "lamb": "meat",
-    "turkey": "meat", "bacon": "meat", "sausage": "meat", "ham": "meat",
-    "ground beef": "meat", "ground turkey": "meat", "steak": "meat",
-    "veal": "meat", "duck": "meat", "brisket": "meat", "chorizo": "meat",
-    "prosciutto": "meat", "salami": "meat", "pepperoni": "meat",
-    # Seafood
-    "salmon": "seafood", "tuna": "seafood", "shrimp": "seafood", "cod": "seafood",
-    "tilapia": "seafood", "crab": "seafood", "lobster": "seafood", "scallop": "seafood",
-    "mussel": "seafood", "clam": "seafood", "oyster": "seafood", "anchovy": "seafood",
-    "sardine": "seafood", "halibut": "seafood", "trout": "seafood", "mahi": "seafood",
-    "calamari": "seafood", "squid": "seafood", "octopus": "seafood", "prawn": "seafood",
-    # Spices & Herbs
-    "basil": "spices", "parsley": "spices", "cilantro": "spices", "thyme": "spices",
-    "rosemary": "spices", "oregano": "spices", "ginger": "spices", "cinnamon": "spices",
-    "cumin": "spices", "paprika": "spices", "chili powder": "spices", "turmeric": "spices",
-    "nutmeg": "spices", "clove": "spices", "cardamom": "spices", "coriander": "spices",
-    "dill": "spices", "sage": "spices", "bay leaf": "spices", "mint": "spices",
-    "tarragon": "spices", "cayenne": "spices", "allspice": "spices",
-    "black pepper": "spices", "white pepper": "spices", "red pepper flake": "spices",
-    "chili flake": "spices", "vanilla": "spices", "saffron": "spices",
-    "curry powder": "spices", "garam masala": "spices", "five spice": "spices",
-    # Pantry & Dry Goods
-    "flour": "pantry", "sugar": "pantry", "salt": "pantry", "rice": "pantry",
-    "pasta": "pantry", "olive oil": "pantry", "oil": "pantry", "vegetable oil": "pantry",
-    "canola oil": "pantry", "sesame oil": "pantry", "coconut oil": "pantry",
-    "honey": "pantry", "maple syrup": "pantry", "molasses": "pantry",
-    "brown sugar": "pantry", "powdered sugar": "pantry",
-    "baking soda": "pantry", "baking powder": "pantry", "cornstarch": "pantry",
-    "corn starch": "pantry", "cocoa": "pantry", "chocolate": "pantry",
-    "chocolate chip": "pantry", "noodle": "pantry", "spaghetti": "pantry",
-    "penne": "pantry", "macaroni": "pantry", "couscous": "pantry", "quinoa": "pantry",
-    "oat": "pantry", "oatmeal": "pantry", "cereal": "pantry", "granola": "pantry",
-    "bean": "pantry", "lentil": "pantry", "chickpea": "pantry",
-    "canned tomato": "pantry", "tomato paste": "pantry", "tomato sauce": "pantry",
-    "diced tomato": "pantry", "crushed tomato": "pantry",
-    "almond": "pantry", "walnut": "pantry", "peanut": "pantry", "pecan": "pantry",
-    "cashew": "pantry", "pistachio": "pantry", "pine nut": "pantry",
-    "sesame seed": "pantry", "sunflower seed": "pantry", "flax": "pantry",
-    "raisin": "pantry", "dried cranberry": "pantry",
-    "breadcrumb": "pantry", "panko": "pantry", "cracker": "pantry",
-    "tortilla": "pantry", "wrap": "pantry", "pita": "pantry",
-    # Bakery
-    "bread": "bakery", "yeast": "bakery", "baguette": "bakery", "roll": "bakery",
-    "croissant": "bakery", "muffin": "bakery", "cake": "bakery",
-    # Condiments & Sauces
-    "ketchup": "condiments", "mustard": "condiments", "mayonnaise": "condiments",
-    "mayo": "condiments", "soy sauce": "condiments", "vinegar": "condiments",
-    "hot sauce": "condiments", "sriracha": "condiments", "bbq sauce": "condiments",
-    "barbecue sauce": "condiments", "worcestershire": "condiments",
-    "fish sauce": "condiments", "oyster sauce": "condiments", "hoisin": "condiments",
-    "teriyaki": "condiments", "salsa": "condiments", "pesto": "condiments",
-    "tahini": "condiments", "miso": "condiments", "ranch": "condiments",
-    "relish": "condiments", "jam": "condiments", "jelly": "condiments",
-    "peanut butter": "condiments", "almond butter": "condiments",
-    # Beverages
-    "water": "beverages", "wine": "beverages", "beer": "beverages",
-    "broth": "beverages", "stock": "beverages", "chicken broth": "beverages",
-    "beef broth": "beverages", "vegetable broth": "beverages",
-    "juice": "beverages", "lemon juice": "beverages", "lime juice": "beverages",
-    "orange juice": "beverages", "apple cider": "beverages",
-    "coconut milk": "beverages", "almond milk": "beverages",
-    "coffee": "beverages", "tea": "beverages", "espresso": "beverages",
-    # Frozen
-    "frozen pea": "frozen", "frozen corn": "frozen", "frozen spinach": "frozen",
-    "frozen berry": "frozen", "ice cream": "frozen", "frozen vegetable": "frozen",
-}
+_FALLBACK_RULES: list[tuple[str, str]] = [
+    (r"\b(chicken|beef|pork|lamb|mutton|turkey|bacon|sausage|ham|fish|salmon|tuna|prawn|shrimp|crab)\b", "meat_fish"),
+    (r"\b(dal|lentils?|beans?|chickpeas?|chana|rajma)\b", "legumes"),
+    (r"\b(rice|flour|pasta|noodles?|bread|oats|semolina|rava|atta|quinoa)\b", "grains"),
+    (r"\b(seeds?|pods?|whole)\b", "whole_spices"),
+    (r"\b(powder|masala|ground)\b", "ground_spices"),
+    (r"\b(nuts?|almonds?|cashews?|pistachios?|raisins?)\b", "nuts"),
+    (r"\b(sauce|paste|vinegar|syrup|stock|broth|chutney|pickle|ketchup)\b", "condiments"),
+    (r"\b(vegan|tofu|tempeh|soy|oat milk|plant)\b", "plant_based"),
+    (r"\b(milk|cheese|cream|yogurt|curd|butter|ghee|paneer|eggs?)\b", "dairy"),
+    (r"\b(leaves|herbs?)\b", "herbs"),
+    (r"\bfrozen\b", "frozen"),
+]
 
 
 def _keyword_categorize(name: str) -> str:
-    """Deterministic category lookup by keyword matching. Returns 'other' if no match."""
-    lower = name.lower().strip()
-    # Try exact match first
-    if lower in _KEYWORD_CATEGORIES:
-        return _KEYWORD_CATEGORIES[lower]
-    # Try substring match (longest key first for specificity)
-    for keyword, cat in sorted(_KEYWORD_CATEGORIES.items(), key=lambda x: -len(x[0])):
-        if keyword in lower:
-            return cat
+    """Deterministic category when the dictionary and the model can't help. Returns 'other' if no rule matches."""
+    info = lookup(name)
+    if info:
+        return info.category
+    lower = name.lower()
+    for pattern, category in _FALLBACK_RULES:
+        if re.search(pattern, lower):
+            return category
     return "other"

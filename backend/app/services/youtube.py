@@ -27,10 +27,6 @@ import yt_dlp
 
 logger = logging.getLogger(__name__)
 
-_WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE", "small")
-
-# Process-level Whisper model cache (loaded on first YouTube job)
-_whisper_model = None
 
 # Preferred subtitle languages — English first, then common Indian + global languages.
 # Order matters: yt-dlp picks the first match. The LLM will translate non-English text.
@@ -393,18 +389,9 @@ def _download_audio(url: str, output_dir: str) -> str:
 
 
 def _load_whisper():
-    """Return (and cache) the faster-whisper model for this worker process."""
-    global _whisper_model
-    if _whisper_model is None:
-        from faster_whisper import WhisperModel  # lazy import
-        logger.info("[youtube] Loading faster-whisper model '%s' …", _WHISPER_MODEL_SIZE)
-        _whisper_model = WhisperModel(
-            _WHISPER_MODEL_SIZE,
-            device="cpu",
-            compute_type="int8",
-        )
-        logger.info("[youtube] Whisper ready")
-    return _whisper_model
+    """Return the shared faster-whisper model (one copy per worker process)."""
+    from app.services.whisper_utils import get_model  # noqa: PLC0415
+    return get_model()
 
 
 # ─── Utilities ────────────────────────────────────────────────────────────────

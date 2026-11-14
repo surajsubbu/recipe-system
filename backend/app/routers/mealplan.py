@@ -14,9 +14,9 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth import get_current_user
+from app.auth import assert_can_view_recipe, get_current_user
 from app.database import get_db
-from app.models import MealPlan, Recipe, ShoppingItem, ShoppingList, User
+from app.models import MealPlan, Recipe, User
 from app.schemas import MealPlanCreate, MealPlanOut, WeekMealPlan
 
 router = APIRouter()
@@ -80,8 +80,7 @@ async def create_meal_plan_entry(
     """
     # Verify recipe exists
     result = await db.execute(select(Recipe).where(Recipe.id == data.recipe_id))
-    if not result.scalar_one_or_none():
-        raise HTTPException(status_code=404, detail="Recipe not found")
+    assert_can_view_recipe(result.scalar_one_or_none(), current_user)
 
     # Upsert: delete existing entry for same slot if present
     existing = await db.execute(
@@ -177,33 +176,14 @@ async def generate_shopping_list_for_range(
     if not entries:
         return {"added": 0, "message": "No meal plan entries found for that range"}
 
-    # Get or create the user's shopping list
-    sl_result = await db.execute(
-        select(ShoppingList)
-        .where(ShoppingList.owner_id == current_user.id)
-        .order_by(ShoppingList.created_at.desc())
-        .limit(1)
-    )
-    shopping_list = sl_result.scalar_one_or_none()
-    if not shopping_list:
-        shopping_list = ShoppingList(owner_id=current_user.id)
-        db.add(shopping_list)
-        await db.flush()
+    from app.routers.shopping import add_recipe_to_list, get_or_create_list  # noqa: PLC0415
 
+    # Same merge as adding recipes one by one, so each item keeps its recipes
+    shopping_list = await get_or_create_list(current_user, db)
     added = 0
     for entry in entries:
-        for ing in entry.recipe.ingredients:
-            db.add(
-                ShoppingItem(
-                    list_id=shopping_list.id,
-                    name=ing.normalized_name or ing.name,
-                    amount=ing.amount,
-                    unit=ing.unit,
-                    category=ing.category or "other",
-                    recipe_id=entry.recipe.id,
-                    checked=False,
-                )
-            )
-            added += 1
+        add_recipe_to_list(shopping_list, entry.recipe, entry.recipe.ingredients)
+        added += len(entry.recipe.ingredients)
+    await db.flush()
 
     return {"added": added, "shopping_list_id": shopping_list.id}

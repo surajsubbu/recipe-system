@@ -10,7 +10,7 @@ Two entry points:
 
   from_text(text, source_url, title_hint)
     Used for YouTube transcripts or pages that recipe-scrapers couldn't
-    parse. Sends up to 8 000 chars to the SMART model (claude-3.5-sonnet)
+    parse. Sends up to 8 000 chars to the SMART model
     with a strict JSON schema prompt.
 """
 import json
@@ -20,6 +20,14 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from app.agents.openrouter import FAST_MODEL, SMART_MODEL, chat_complete
+from app.utils.text import (
+    canonical_tag,
+    canonical_unit,
+    parse_amount,
+    parse_duration_seconds,
+    parse_minutes,
+    tidy_title,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +61,8 @@ class RecipeData:
     prep_time: Optional[int] = None   # minutes
     servings: Optional[int] = None
     cuisine: Optional[str] = None
+    difficulty: Optional[str] = None           # easy | medium | hard
+    calories_per_serving: Optional[int] = None  # model estimate
     transcript: Optional[str] = None   # video transcript (YouTube recipes)
     ingredients: list[IngredientData] = field(default_factory=list)
     steps: list[StepData] = field(default_factory=list)
@@ -61,12 +71,63 @@ class RecipeData:
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
+class RecipeIncompleteError(ValueError):
+    """The source didn't contain a usable recipe (no ingredients or steps)."""
+
+
+_SEE_ELSEWHERE = re.compile(
+    r"\b(full recipe|recipe (is )?(on|at|in) (the |my )?(blog|website|link|bio)|link in (the )?bio|"
+    r"according to the (full )?recipe)\b",
+    re.IGNORECASE,
+)
+
+
+def validate_recipe(recipe: "RecipeData") -> None:
+    """Raise RecipeIncompleteError instead of saving an empty or placeholder recipe."""
+    if not recipe.ingredients:
+        raise RecipeIncompleteError("No ingredients found — this link doesn't seem to contain a full recipe.")
+    if not recipe.steps:
+        raise RecipeIncompleteError("No cooking steps found — this link doesn't seem to contain a full recipe.")
+    if len(recipe.steps) <= 1 and _SEE_ELSEWHERE.search(recipe.steps[0].instruction):
+        raise RecipeIncompleteError(
+            "The post only points to a recipe elsewhere (blog/bio link). Import that page instead."
+        )
+
+
 def _parse_servings(raw: Any) -> Optional[int]:
-    """Extract an integer from strings like '4 servings', '4–6', 'makes 8'."""
-    if raw is None:
+    """'4 servings' → 4, '4–6' → 4 (lower bound), 'makes 24 cookies' → None."""
+    if raw is None or isinstance(raw, bool):
         return None
-    nums = re.findall(r"\d+", str(raw))
-    return int(nums[0]) if nums else None
+    if isinstance(raw, (int, float)):
+        return int(raw) if 0 < raw <= 50 else None
+    text = str(raw).lower()
+    nums = re.findall(r"\d+", text)
+    if not nums:
+        return None
+    n = int(nums[0])
+    # Yields of pieces (cookies, buns, slices…) are not servings
+    if re.search(r"\b(cookies?|pieces?|pcs|muffins?|buns?|slices?|bars?|balls?|ladoos?|laddus?)\b", text) and n > 12:
+        return None
+    return n if 0 < n <= 50 else None
+
+
+def _clean_tags(raw_tags: Any, title: str) -> list[str]:
+    tags = []
+    for t in raw_tags or []:
+        tag = canonical_tag(str(t), title) if t else None
+        if tag and tag not in tags:
+            tags.append(tag)
+    return tags
+
+
+def _difficulty(raw: Any) -> Optional[str]:
+    d = str(raw or "").strip().lower()
+    return d if d in ("easy", "medium", "hard") else None
+
+
+def _calories(raw: Any) -> Optional[int]:
+    kcal = parse_amount(raw)
+    return int(round(kcal)) if kcal and 20 <= kcal <= 3000 else None
 
 
 def _split_instructions(raw_instructions: str) -> list[str]:
@@ -164,24 +225,24 @@ def from_structured(data: dict[str, Any], source_url: str = "") -> RecipeData:
         steps_raw = _split_instructions(data["instructions"])
 
     steps = [
-        StepData(order=i + 1, instruction=inst)
-        for i, inst in enumerate(steps_raw)
-        if inst
+        StepData(order=i + 1, instruction=inst, timer_seconds=parse_duration_seconds(inst))
+        for i, inst in enumerate(s for s in steps_raw if s)
     ]
 
+    title = tidy_title(data.get("title") or "Untitled Recipe")
     raw_cuisine = data.get("cuisine")
     return RecipeData(
-        title=data.get("title") or "Untitled Recipe",
+        title=title,
         description=data.get("description"),
         source_url=source_url,
         image_url=data.get("image"),
-        cook_time=data.get("cook_time"),
-        prep_time=data.get("prep_time"),
+        cook_time=parse_minutes(data.get("cook_time")),
+        prep_time=parse_minutes(data.get("prep_time")),
         servings=_parse_servings(data.get("yields")),
-        cuisine=raw_cuisine.strip().title() if raw_cuisine else None,
+        cuisine=raw_cuisine.strip().title() if isinstance(raw_cuisine, str) and raw_cuisine.strip() else None,
         ingredients=parsed_ingredients,
         steps=steps,
-        tags=[t.lower().strip() for t in (data.get("tags") or []) if t],
+        tags=_clean_tags(data.get("tags"), title),
     )
 
 
@@ -209,7 +270,9 @@ Return ONLY a valid JSON object with this exact schema:
     { "order": 3, "instruction": "Bake for 25 minutes.",           "timer_seconds": 1500, "video_timestamp_seconds": null, "section": "For the Filling" }
   ],
   "cuisine": "Italian",
-  "tags": ["lentils", "spinach", "dinner", "one-pot", "vegan"]
+  "difficulty": "easy",
+  "calories_per_serving": 420,
+  "tags": ["lentils", "spinach", "dinner", "one-pot"]
 }
 
 Rules:
@@ -228,15 +291,19 @@ Rules:
   "For the Crust", "For the Filling", "For the Sauce". If the recipe has \
   only one part, set section to null for all ingredients and steps
 - cuisine: the cuisine style (e.g. "Italian", "Mexican", "Japanese", "Indian", "American") or null if unclear
+- difficulty: "easy", "medium" or "hard" for a home cook
+- calories_per_serving: your best integer estimate of kcal per serving from the \
+  ingredients and servings, or null if you can't estimate it
 - tags: 3–10 lowercase tags covering: (a) the 2–3 key ingredients \
   (e.g. "lentils", "spinach", "tofu", "chicken", "chickpeas"), \
   (b) meal type (e.g. "dinner", "breakfast", "dessert", "snack", "side-dish"), \
   (c) cooking method if notable (e.g. "one-pot", "baked", "grilled", "no-cook", \
-  "air-fryer", "slow-cooker"), (d) dietary labels only if clearly evident from \
-  the text (e.g. "vegan", "vegetarian", "gluten-free"). \
-  Never use generic words like "recipe", "food", "dish", "cooking"
-- If the text contains no clear recipe, still return your best attempt \
-  with whatever information is available
+  "air-fryer", "slow-cooker"). Use single words or two-word-hyphenated tags; \
+  never the dish name itself, never dietary labels (these are computed separately), \
+  never generic words like "recipe", "food", "dish", "cooking"
+- Only include ingredients and steps that are actually in the text — never \
+  invent them. If the text has no real recipe (e.g. it only says the recipe is \
+  on a blog or "link in bio"), return empty "ingredients" and "steps" arrays
 - Always output in English regardless of the input language — translate \
   titles, descriptions, ingredient names, and step instructions if needed
 - Return ONLY the JSON — no prose, no markdown fences
@@ -273,8 +340,9 @@ def from_text(
         data = _extract_json(raw)
     except ValueError as exc:
         logger.error("Extractor JSON parse failed: %s", exc)
-        # Return a minimal recipe so the pipeline doesn't crash
-        return RecipeData(title=title_hint or "Imported Recipe", source_url=source_url)
+        data = None
+    if not isinstance(data, dict):
+        raise RecipeIncompleteError("The AI couldn't read a recipe from this page.")
 
     return _dict_to_recipe_data(data, source_url)
 
@@ -324,12 +392,11 @@ def _parse_ingredient_strings(ingredient_strings: list[str]) -> list[IngredientD
             results.append(IngredientData(name=raw_str.strip()))
             continue
         name = (item.get("name") or raw_str).strip()
-        amount_raw = item.get("amount")
         results.append(
             IngredientData(
                 name=name,
-                amount=float(amount_raw) if amount_raw is not None else None,
-                unit=item.get("unit"),
+                amount=parse_amount(item.get("amount")),
+                unit=canonical_unit(item.get("unit")),
             )
         )
 
@@ -351,14 +418,13 @@ def _dict_to_recipe_data(data: dict[str, Any], source_url: str) -> RecipeData:
         name = (item.get("name") or "").strip()
         if not name:
             continue
-        amount_raw = item.get("amount")
         section_raw = item.get("section")
         ingredients.append(
             IngredientData(
                 name=name,
-                amount=float(amount_raw) if amount_raw is not None else None,
-                unit=item.get("unit"),
-                section=section_raw if section_raw else None,
+                amount=parse_amount(item.get("amount")),
+                unit=canonical_unit(item.get("unit")) if isinstance(item.get("unit"), str) else None,
+                section=str(section_raw).strip()[:255] if section_raw else None,
             )
         )
 
@@ -369,86 +435,56 @@ def _dict_to_recipe_data(data: dict[str, Any], source_url: str) -> RecipeData:
         instruction = (item.get("instruction") or "").strip()
         if not instruction:
             continue
-        timer_raw = item.get("timer_seconds")
-        vts_raw = item.get("video_timestamp_seconds")
+        timer = parse_amount(item.get("timer_seconds"))
+        vts = parse_amount(item.get("video_timestamp_seconds"))
         section_raw = item.get("section")
         steps.append(
             StepData(
-                order=item.get("order") or len(steps) + 1,
+                order=len(steps) + 1,
                 instruction=instruction,
-                timer_seconds=int(timer_raw) if timer_raw else None,
-                video_timestamp_seconds=int(vts_raw) if vts_raw else None,
-                section=section_raw if section_raw else None,
+                timer_seconds=int(timer) if timer else parse_duration_seconds(instruction),
+                video_timestamp_seconds=int(vts) if vts else None,
+                section=str(section_raw).strip()[:255] if section_raw else None,
             )
         )
 
+    title = tidy_title(str(data.get("title") or "Imported Recipe"))
     raw_cuisine = data.get("cuisine")
     return RecipeData(
-        title=(data.get("title") or "Imported Recipe").strip(),
-        description=data.get("description"),
+        title=title,
+        description=data.get("description") if isinstance(data.get("description"), str) else None,
         source_url=source_url,
-        image_url=data.get("image_url"),
-        cook_time=data.get("cook_time"),
-        prep_time=data.get("prep_time"),
+        image_url=data.get("image_url") if isinstance(data.get("image_url"), str) else None,
+        cook_time=parse_minutes(data.get("cook_time")),
+        prep_time=parse_minutes(data.get("prep_time")),
         servings=_parse_servings(data.get("servings")),
-        cuisine=raw_cuisine.strip().title() if raw_cuisine else None,
+        cuisine=raw_cuisine.strip().title()[:100] if isinstance(raw_cuisine, str) and raw_cuisine.strip() else None,
+        difficulty=_difficulty(data.get("difficulty")),
+        calories_per_serving=_calories(data.get("calories_per_serving")),
         ingredients=ingredients,
         steps=steps,
-        tags=[t.lower().strip() for t in (data.get("tags") or []) if t],
+        tags=_clean_tags(data.get("tags"), title),
     )
 
 
 # ─── Dietary tag classifier ────────────────────────────────────────────────────
 
-# Ingredient name substrings that indicate non-vegan condiments/extras that may
-# fall into "pantry" or "condiments" rather than "meat"/"seafood"/"dairy".
-_NON_VEGAN_NAME_FRAGMENTS = frozenset({
-    "gelatin", "lard", "tallow", "suet",
-    "anchov", "fish sauce", "oyster sauce",
-})
-
-
 def apply_dietary_tags(recipe_data: "RecipeData", norm_map: dict) -> None:
     """
-    Deterministically add or remove vegan/vegetarian tags based on the
-    normalised ingredient list produced by normalizer_agent.
+    Replace any model-generated diet labels with deterministic ones computed
+    from the normalised ingredients (rules in app.services.ingredients.diet_tags).
 
     Must be called AFTER normalisation so norm_map is populated.
     Modifies recipe_data.tags in-place.
     """
-    if not norm_map:
-        return
+    from app.services.ingredients import DIET_TAGS, diet_tags  # noqa: PLC0415
 
-    categories = {r.category for r in norm_map.values()}
-    names      = {r.normalized_name for r in norm_map.values()}
+    items = []
+    for ing in recipe_data.ingredients:
+        norm = norm_map.get(ing.name)
+        items.append((ing.name, norm.normalized_name if norm else None, norm.category if norm else None))
 
-    has_meat    = "meat"    in categories
-    has_seafood = "seafood" in categories
-    has_dairy   = "dairy"   in categories
-    has_eggs    = any(n == "egg" or n.startswith("egg ") for n in names)
-    has_honey   = "honey" in names
-    has_non_vegan_extra = any(
-        fragment in name
-        for name in names
-        for fragment in _NON_VEGAN_NAME_FRAGMENTS
-    )
-
-    is_vegetarian = not has_meat and not has_seafood
-    is_vegan      = (
-        is_vegetarian
-        and not has_dairy
-        and not has_eggs
-        and not has_honey
-        and not has_non_vegan_extra
-    )
-
-    tags = set(recipe_data.tags)
-    # Strip any LLM-generated dietary labels — replace with verified ones
-    tags -= {"vegan", "vegetarian", "non-vegetarian"}
-
-    if is_vegan:
-        tags.update({"vegan", "vegetarian"})  # vegan ⊂ vegetarian
-    elif is_vegetarian:
-        tags.add("vegetarian")
-
+    tags = {t for t in recipe_data.tags if t not in DIET_TAGS}
+    if items:
+        tags |= diet_tags(items)
     recipe_data.tags = sorted(tags)

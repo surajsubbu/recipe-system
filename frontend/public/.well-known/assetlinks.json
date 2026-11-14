@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.surajsubramanian.recipe.twa",
+        "sha256_cert_fingerprints": ["13:29:6D:2D:D9:42:3F:68:A2:46:B4:62:EA:D5:74:AE:F1:32:7A:1C:39:F5:B2:A6:98:6D:CA:B5:4B:6C:E8:73"]
+      }
+    }]

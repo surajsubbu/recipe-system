@@ -5,7 +5,7 @@ Used as a fallback when OpenRouter is unavailable, or directly for
 tasks where keeping data fully on-premise is preferred (e.g. private
 recipe notes).
 
-The default model (OLLAMA_MODEL) is llama3.2:7b as specified in .env.
+The default model (OLLAMA_MODEL) is llama3.2:3b as specified in .env.
 """
 import logging
 import os
@@ -16,7 +16,9 @@ import httpx
 logger = logging.getLogger(__name__)
 
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
-OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "llama3.2:7b")
+OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
+# Ollama is an optional compose profile; nothing calls it unless this is set
+OLLAMA_ENABLED: bool = os.getenv("OLLAMA_ENABLED", "").lower() in ("1", "true", "yes")
 
 _TIMEOUT = 120  # seconds — Ollama can be slow on first token
 

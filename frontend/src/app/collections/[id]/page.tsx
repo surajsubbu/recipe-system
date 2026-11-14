@@ -1,5 +1,6 @@
 "use client";
 
+import { RecipeImage } from "@/components/RecipeImage";
 import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -102,7 +103,7 @@ export default function CollectionDetailPage() {
   const pages = data ? Math.ceil(data.total / PAGE_SIZE) : 0;
 
   return (
-    <div className="pb-nav px-safe mx-auto max-w-5xl px-4 pt-6">
+    <div className="px-safe mx-auto max-w-5xl px-4 pt-6">
       {/* Back nav */}
       <button
         onClick={() => router.push("/collections")}
@@ -116,11 +117,12 @@ export default function CollectionDetailPage() {
       {collection ? (
         collection.cover_image_url ? (
           <div className="relative mb-6 aspect-[16/7] w-full overflow-hidden rounded-2xl">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <RecipeImage
               src={collection.cover_image_url}
-              alt={collection.name}
-              className="h-full w-full object-cover"
+              title={collection.name}
+              priority
+              placeholderSize="lg"
+              sizes="(max-width: 672px) 100vw, 672px"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
             <div className="absolute bottom-4 left-4">

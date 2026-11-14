@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import { ingestApi } from "@/lib/api";
+import { ApiError, ingestApi } from "@/lib/api";
 import type { IngestJobOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "./LoadingSpinner";
@@ -19,6 +19,7 @@ interface JobStatusProps {
 }
 
 const POLL_INTERVAL_MS = 2000;
+const MAX_POLL_MS = 10 * 60 * 1000; // give up after 10 minutes
 
 export function JobStatus({
   jobId,
@@ -28,40 +29,71 @@ export function JobStatus({
 }: JobStatusProps) {
   const { getToken } = useAuth();
   const [job, setJob] = useState<IngestJobOut | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Callbacks fire at most once per job, even if a late response arrives
+  const settledRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const startedAt = Date.now();
+    settledRef.current = false;
 
+    function fail(message: string, status: IngestJobOut["status"] = "failed") {
+      if (settledRef.current) return;
+      settledRef.current = true;
+      setJob((prev) => ({
+        job_id: jobId,
+        status,
+        progress: prev?.progress ?? null,
+        recipe_id: null,
+        error: message,
+      }));
+      onError?.(message);
+    }
+
+    // Sequential polling: the next request starts only after the previous one
+    // finished, so an old "running" reply can never overwrite "done".
     async function poll() {
+      if (!active || settledRef.current) return;
       try {
         const token = await getToken();
         const data = await ingestApi.status(jobId, token);
-        if (!active) return;
+        if (!active || settledRef.current) return;
         setJob(data);
 
         if (data.status === "done") {
-          stopPolling();
-          if (data.recipe_id) onDone?.(data.recipe_id);
-        } else if (data.status === "failed") {
-          stopPolling();
-          onError?.(data.error ?? "Ingest failed");
+          if (data.recipe_id) {
+            settledRef.current = true;
+            onDone?.(data.recipe_id);
+          } else {
+            fail("The import finished but no recipe was saved.");
+          }
+          return;
         }
-      } catch {
-        // network error — keep polling
+        if (data.status === "failed") {
+          fail(data.error ?? "Import failed");
+          return;
+        }
+      } catch (err) {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 404) {
+          fail("This import job no longer exists — please try again.");
+          return;
+        }
+        // other errors (network blips) — keep polling
       }
-    }
-
-    function stopPolling() {
-      if (intervalRef.current) clearInterval(intervalRef.current);
+      if (Date.now() - startedAt > MAX_POLL_MS) {
+        fail("The import is taking too long. Check back in a few minutes — it may still finish.");
+        return;
+      }
+      timer = setTimeout(poll, POLL_INTERVAL_MS);
     }
 
     poll();
-    intervalRef.current = setInterval(poll, POLL_INTERVAL_MS);
 
     return () => {
       active = false;
-      stopPolling();
+      if (timer) clearTimeout(timer);
     };
   }, [jobId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -118,14 +150,16 @@ export function JobStatus({
 
 // ─── Inline progress bar variant ─────────────────────────────────────────────
 
+// Ordered milestones of the backend pipeline (matched against progress text)
 const PROGRESS_STEPS = [
   "classifying",
   "fetching",
-  "extracting transcript",
-  "extracting recipe",
+  "found recipe link",
+  "transcri",
+  "extracting",
   "scraping",
   "parsing",
-  "normalizing",
+  "normaliz",
   "saving",
 ];
 
@@ -137,7 +171,10 @@ function stepIndex(progress: string | null): number {
 }
 
 export function JobProgressBar({ job }: { job: IngestJobOut }) {
-  const idx = Math.max(0, stepIndex(job.progress));
+  // Never move backwards: steps run in different orders for web/YouTube/Instagram
+  const maxIdx = useRef(0);
+  maxIdx.current = Math.max(maxIdx.current, stepIndex(job.progress));
+  const idx = maxIdx.current;
   const pct =
     job.status === "done"
       ? 100

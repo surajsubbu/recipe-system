@@ -4,9 +4,9 @@ requests to openrouter.ai, which provides access to many model providers
 under a single API key.
 
 Model aliases (set in .env):
-  OPENROUTER_FAST_MODEL     — gemini-flash  (quick, cheap tasks)
-  OPENROUTER_SMART_MODEL    — claude-3.5-sonnet (complex extraction)
-  OPENROUTER_BALANCED_MODEL — mistral-7b (ingredient normalisation)
+  OPENROUTER_FAST_MODEL     — gemini-2.5-flash-lite (quick, cheap tasks)
+  OPENROUTER_SMART_MODEL    — claude-sonnet-4.5 (complex extraction)
+  OPENROUTER_BALANCED_MODEL — gemini-2.5-flash (unknown-ingredient normalisation)
 """
 import logging
 import os
@@ -25,13 +25,13 @@ OPENROUTER_API_KEY: str = os.getenv("OPENROUTER_API_KEY", "")
 
 # Convenience aliases referenced throughout the agent layer
 FAST_MODEL: str = os.getenv(
-    "OPENROUTER_FAST_MODEL", "google/gemini-flash-1.5"
+    "OPENROUTER_FAST_MODEL", "google/gemini-2.5-flash-lite"
 )
 SMART_MODEL: str = os.getenv(
-    "OPENROUTER_SMART_MODEL", "anthropic/claude-3.5-sonnet"
+    "OPENROUTER_SMART_MODEL", "anthropic/claude-sonnet-4.5"
 )
 BALANCED_MODEL: str = os.getenv(
-    "OPENROUTER_BALANCED_MODEL", "mistralai/mistral-7b-instruct"
+    "OPENROUTER_BALANCED_MODEL", "google/gemini-2.5-flash"
 )
 
 # ─── Client factory ───────────────────────────────────────────────────────────
@@ -62,7 +62,7 @@ def chat_complete(
     Synchronous chat completion via OpenRouter.
 
     Args:
-        model:       OpenRouter model string (e.g. "anthropic/claude-3.5-sonnet")
+        model:       OpenRouter model string (e.g. "anthropic/claude-sonnet-4.5")
         messages:    OpenAI-format message list
         temperature: Sampling temperature (0 = deterministic)
         max_tokens:  Maximum tokens in the completion

@@ -11,6 +11,26 @@ export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
 
+// ─── Backend URL & images ─────────────────────────────────────────────────────
+
+/**
+ * Backend base URL. Must be reachable from the *browser* (phone), so there is
+ * deliberately no localhost fallback — see .env.example.
+ */
+export const BACKEND_URL = (process.env.NEXT_PUBLIC_BACKEND_URL ?? "").replace(/\/$/, "");
+if (!BACKEND_URL && typeof window !== "undefined") {
+  console.error("NEXT_PUBLIC_BACKEND_URL is not set — API calls will fail.");
+}
+
+/**
+ * Recipe images are stored by the backend as "/media/recipes/<file>".
+ * Prefix those with the backend URL; external URLs pass through unchanged.
+ */
+export function imageSrc(url?: string | null): string | null {
+  if (!url) return null;
+  return url.startsWith("/media/") ? `${BACKEND_URL}${url}` : url;
+}
+
 // ─── Time formatting ─────────────────────────────────────────────────────────
 
 /**
@@ -82,7 +102,7 @@ export function weekMonday(from: Date = new Date()): string {
   const day = d.getDay(); // 0=Sun, 1=Mon … 6=Sat
   const diff = day === 0 ? -6 : 1 - day; // shift to Monday
   d.setDate(d.getDate() + diff);
-  return d.toISOString().slice(0, 10);
+  return localIsoDate(d);
 }
 
 /**
@@ -91,7 +111,18 @@ export function weekMonday(from: Date = new Date()): string {
 export function addDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00`);
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localIsoDate(d);
+}
+
+/**
+ * YYYY-MM-DD in the device's own timezone. (toISOString() converts to UTC,
+ * which shifts local midnight to the previous day anywhere east of UTC.)
+ */
+export function localIsoDate(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 /**
@@ -230,108 +261,47 @@ export function difficultyColor(
     case "hard":
       return "text-red-400";
     default:
-      return "text-muted";
+      return "text-muted-foreground";
   }
 }
 
-// ─── Pantry staples detection ─────────────────────────────────────────────────
+// ─── Ingredient categories ────────────────────────────────────────────────────
 
 /**
- * Common household pantry staples that are almost always on hand.
- * Matched against normalized_name or lowercased name.
- * Intentionally narrow — pasta, canned tomatoes, rice are NOT included
- * even though they're in the "pantry" category.
+ * Shopping categories, in shopping-trip order. Slugs and icons mirror
+ * backend/app/services/ingredients.py; each ingredient's own icon comes from
+ * the API (`icon` field). `hue` tints the icon chip.
  */
-const STAPLE_NAMES = new Set([
-  "water", "salt", "black pepper", "pepper", "white pepper",
-  "oil", "olive oil", "vegetable oil", "canola oil", "sunflower oil",
-  "butter", "sugar", "brown sugar", "powdered sugar", "icing sugar",
-  "flour", "all-purpose flour", "baking soda", "baking powder",
-  "vinegar", "soy sauce",
-]);
-
-export function isIngredientStaple(ing: { normalized_name?: string | null; name: string }): boolean {
-  const name = (ing.normalized_name ?? ing.name).toLowerCase().trim();
-  return STAPLE_NAMES.has(name);
-}
-
-// ─── Ingredient emoji icons ───────────────────────────────────────────────────
-
-const INGREDIENT_NAME_EMOJIS: Record<string, string> = {
-  // Vegetables
-  "onion": "🧅", "garlic": "🧄", "tomato": "🍅", "carrot": "🥕",
-  "potato": "🥔", "bell pepper": "🫑", "pepper": "🌶️", "lettuce": "🥬",
-  "spinach": "🥬", "mushroom": "🍄", "corn": "🌽", "broccoli": "🥦",
-  "cucumber": "🥒", "avocado": "🥑", "eggplant": "🍆", "celery": "🌿",
-  "zucchini": "🥒", "kale": "🥬", "cabbage": "🥬", "pea": "🫛",
-  // Fruits
-  "lemon": "🍋", "lime": "🍋", "orange": "🍊", "apple": "🍎",
-  "banana": "🍌", "strawberry": "🍓", "blueberry": "🫐", "mango": "🥭",
-  "pineapple": "🍍", "grape": "🍇", "cherry": "🍒", "coconut": "🥥",
-  // Proteins
-  "chicken": "🍗", "beef": "🥩", "pork": "🥩", "lamb": "🥩",
-  "salmon": "🐟", "tuna": "🐟", "shrimp": "🦐", "egg": "🥚",
-  "tofu": "🫘", "bacon": "🥓",
-  // Dairy
-  "milk": "🥛", "cheese": "🧀", "butter": "🧈", "cream": "🥛",
-  "yogurt": "🥛", "parmesan": "🧀", "mozzarella": "🧀",
-  // Grains / Pantry
-  "flour": "🌾", "sugar": "🍬", "salt": "🧂", "rice": "🍚",
-  "pasta": "🍝", "bread": "🍞", "olive oil": "🫒", "oil": "🫒",
-  "honey": "🍯", "vanilla": "🫙", "chocolate": "🍫", "cocoa": "🍫",
-  // Herbs / Spices
-  "basil": "🌿", "parsley": "🌿", "cilantro": "🌿", "thyme": "🌿",
-  "rosemary": "🌿", "oregano": "🌿", "ginger": "🫚", "cinnamon": "🫚",
-  "cumin": "🫚", "paprika": "🫚", "chili": "🌶️", "turmeric": "🫚",
-  // Liquids
-  "water": "💧", "wine": "🍷", "beer": "🍺", "broth": "🍲",
-  "stock": "🍲", "vinegar": "🍶", "soy sauce": "🥢", "lemon juice": "🍋",
-  // Nuts / Seeds
-  "almond": "🌰", "walnut": "🌰", "peanut": "🥜", "sesame": "🌱",
-  "cashew": "🌰", "pecan": "🌰",
-  // Beans / Legumes
-  "bean": "🫘", "lentil": "🫘", "chickpea": "🫘",
+export const INGREDIENT_CATEGORIES: Record<string, { label: string; icon: string; hue: number }> = {
+  vegetables:    { label: "Vegetables",                     icon: "🥬", hue: 110 },
+  herbs:         { label: "Fresh herbs & aromatics",        icon: "🌿", hue: 145 },
+  fruit:         { label: "Fruit",                          icon: "🍎", hue: 0 },
+  dairy:         { label: "Dairy & eggs",                   icon: "🥛", hue: 210 },
+  plant_based:   { label: "Plant-based & tofu",             icon: "🌱", hue: 90 },
+  meat_fish:     { label: "Meat & fish",                    icon: "🍖", hue: 355 },
+  legumes:       { label: "Dals, beans & legumes",          icon: "🫘", hue: 35 },
+  grains:        { label: "Rice, grains & flour",           icon: "🌾", hue: 45 },
+  whole_spices:  { label: "Whole spices",                   icon: "🌰", hue: 25 },
+  ground_spices: { label: "Ground spices & masalas",        icon: "🥄", hue: 15 },
+  nuts:          { label: "Nuts & dried fruit",             icon: "🥜", hue: 30 },
+  condiments:    { label: "Sauces, sweeteners & condiments", icon: "🫙", hue: 330 },
+  frozen:        { label: "Frozen",                         icon: "🧊", hue: 190 },
+  basics:        { label: "Basics",                         icon: "🧂", hue: 240 },
+  other:         { label: "Other",                          icon: "🛒", hue: 240 },
 };
 
-const CATEGORY_EMOJIS: Record<string, string> = {
-  "produce": "🥕",
-  "dairy": "🥛",
-  "meat": "🥩",
-  "seafood": "🐟",
-  "pantry": "🫙",
-  "spices": "🧂",
-  "bakery": "🍞",
-  "frozen": "🧊",
-  "beverages": "🥤",
-  "condiments": "🥫",
-  "other": "🥄",
-};
+export const CATEGORY_ORDER = Object.keys(INGREDIENT_CATEGORIES);
 
-export function getIngredientEmoji(name: string, category?: string | null): string {
-  const nameLower = name.toLowerCase();
-  for (const [key, emoji] of Object.entries(INGREDIENT_NAME_EMOJIS)) {
-    if (nameLower.includes(key)) return emoji;
-  }
-  if (category && CATEGORY_EMOJIS[category]) {
-    return CATEGORY_EMOJIS[category];
-  }
-  return "🥄";
+export function categoryMeta(category?: string | null) {
+  return INGREDIENT_CATEGORIES[category ?? ""] ?? INGREDIENT_CATEGORIES.other;
 }
-
-// ─── Ingredient image (TheMealDB CDN) ────────────────────────────────────────
 
 /**
- * Return a TheMealDB ingredient image URL for a normalized ingredient name.
- * Example: "olive oil" → "https://www.themealdb.com/images/ingredients/Olive%20Oil-Small.png"
- * Returns null if normalizedName is empty/null.
+ * Basics you almost always have (salt, water, oil, sugar) — shown separately
+ * in recipes and left off the shopping list by default.
  */
-export function getIngredientImageUrl(normalizedName?: string | null): string | null {
-  if (!normalizedName) return null;
-  const name = normalizedName
-    .split(" ")
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-  return `https://www.themealdb.com/images/ingredients/${encodeURIComponent(name)}-Small.png`;
+export function isIngredientStaple(ing: { category?: string | null }): boolean {
+  return ing.category === "basics";
 }
 
 // ─── Unit conversion (Original/Metric/Imperial) ────────────────────────────────
@@ -339,8 +309,8 @@ export function getIngredientImageUrl(normalizedName?: string | null): string | 
 export type UnitSystem = "original" | "metric" | "imperial";
 
 interface UnitConversion {
-  amount: number;
-  unit: string;
+  amount: number | null;
+  unit: string | null;
 }
 
 // Volume units — used to determine whether metric output should be ml vs g
@@ -389,11 +359,11 @@ const IMPERIAL_CONVERSIONS: Record<string, number> = {
  */
 export function convertUnit(
   amount: number | null | undefined,
-  originalUnit: string,
+  originalUnit: string | null | undefined,
   toSystem: UnitSystem
 ): UnitConversion {
   if (amount == null || !originalUnit) {
-    return { amount, unit: originalUnit };
+    return { amount: amount ?? null, unit: originalUnit ?? null };
   }
 
   const unit = originalUnit.toLowerCase().trim();

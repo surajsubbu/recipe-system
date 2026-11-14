@@ -59,6 +59,9 @@ def scrape_url(url: str) -> ScrapeResult:
     Tier 1.5: JSON-LD extraction from raw HTML (structured)
     Tier 2: plain text + og:image extraction (unstructured, for AI)
     """
+    from app.utils.net import assert_public_url  # noqa: PLC0415
+    assert_public_url(url)   # raises UnsafeURLError for internal targets
+
     # ── Attempt 1: structured scrape ────────────────────────────────────────
     try:
         scraper = scrape_me(url, wild_mode=True)
@@ -136,7 +139,9 @@ def _extract_jsonld(soup: BeautifulSoup) -> Optional[ScrapeResult]:
             if isinstance(data, dict) and "@graph" in data:
                 items = data["@graph"]
             for item in items:
-                if isinstance(item, dict) and item.get("@type") in ("Recipe", ["Recipe"]):
+                types = item.get("@type") if isinstance(item, dict) else None
+                types = types if isinstance(types, list) else [types]
+                if "Recipe" in types:
                     result = _jsonld_to_scrape_result(item)
                     if result is not None:
                         return result
@@ -153,12 +158,24 @@ def _jsonld_to_scrape_result(item: dict) -> Optional[ScrapeResult]:
         return None
 
     instructions_raw = item.get("recipeInstructions") or []
-    instructions_list = []
-    for inst in instructions_raw:
+    if isinstance(instructions_raw, (str, dict)):
+        instructions_raw = [instructions_raw]
+    instructions_list: list[str] = []
+
+    def _collect(inst) -> None:
         if isinstance(inst, str):
-            instructions_list.append(inst)
+            instructions_list.append(inst.strip())
         elif isinstance(inst, dict):
-            instructions_list.append(inst.get("text", ""))
+            # HowToSection groups steps under itemListElement
+            if inst.get("itemListElement"):
+                for sub in inst["itemListElement"]:
+                    _collect(sub)
+            else:
+                instructions_list.append((inst.get("text") or inst.get("name") or "").strip())
+
+    for inst in instructions_raw:
+        _collect(inst)
+    instructions_list = [i for i in instructions_list if i]
 
     image_raw = item.get("image")
     if isinstance(image_raw, list):
@@ -171,7 +188,15 @@ def _jsonld_to_scrape_result(item: dict) -> Optional[ScrapeResult]:
         image = image_raw
 
     keywords = item.get("keywords", "")
-    tags = keywords.split(",") if isinstance(keywords, str) and keywords else []
+    if isinstance(keywords, list):
+        tags = [str(k) for k in keywords if k]
+    else:
+        tags = keywords.split(",") if isinstance(keywords, str) and keywords else []
+
+    from app.utils.text import parse_minutes  # noqa: PLC0415
+    cuisine = item.get("recipeCuisine")
+    if isinstance(cuisine, list):
+        cuisine = cuisine[0] if cuisine else None
 
     return ScrapeResult(structured=True, data={
         "title":             title,
@@ -180,10 +205,11 @@ def _jsonld_to_scrape_result(item: dict) -> Optional[ScrapeResult]:
         "instructions":      "\n".join(instructions_list),
         "instructions_list": instructions_list,
         "image":             image,
-        "cook_time":         None,
-        "prep_time":         None,
-        "total_time":        None,
+        "cook_time":         parse_minutes(item.get("cookTime")),
+        "prep_time":         parse_minutes(item.get("prepTime")),
+        "total_time":        parse_minutes(item.get("totalTime")),
         "yields":            item.get("recipeYield"),
+        "cuisine":           cuisine if isinstance(cuisine, str) else None,
         "tags":              tags,
     })
 

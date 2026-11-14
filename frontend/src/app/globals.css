@@ -65,8 +65,10 @@
     @apply min-h-touch min-w-touch;
   }
 
-  /* Inline text links inside Clerk widgets ("Sign up") — the 44px minimum
-     above pushes them onto their own line */
+  /* Opt out of the 44px minimum where it breaks layout: tiny indicator
+     buttons (cook-mode step dots) and inline text links, including Clerk's
+     "Sign up" link, which it pushed onto its own line */
+  .no-touch-min,
   .cl-footerActionLink {
     min-height: 0;
     min-width: 0;

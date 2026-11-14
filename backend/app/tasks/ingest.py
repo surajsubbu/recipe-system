@@ -11,7 +11,9 @@ Background task (transcribe_youtube_background):
 The task is designed to be resilient:
   - Progress states are emitted so the frontend can show live status.
   - Each expensive step has its own exception handling.
-  - On failure the task retries up to 3 times with exponential back-off.
+  - Temporary failures (network, AI API) retry up to 3 times with back-off;
+    permanent ones (no recipe on the page, unsafe/unsupported URL) fail at once.
+  - Importing a URL the user already has returns the existing recipe.
   - The DB session is opened once per task execution and always closed.
 
 Returns:
@@ -29,6 +31,15 @@ from sqlalchemy.orm import Session
 from app.worker import celery_app
 
 logger = logging.getLogger(__name__)
+
+
+class PermanentIngestError(Exception):
+    """A failure that retrying won't fix — shown to the user as-is."""
+
+
+def _public_links(links: list[str]) -> list[str]:
+    from app.utils.net import is_public_url  # noqa: PLC0415
+    return [link for link in links if is_public_url(link)]
 
 
 # ─── Task base class ──────────────────────────────────────────────────────────
@@ -62,7 +73,7 @@ class IngestTask(Task):
     name="app.tasks.ingest.ingest_url_task",
     max_retries=3,
 )
-def ingest_url_task(self, url: str, user_id: int) -> dict:
+def ingest_url_task(self, url: str, user_id: int, force: bool = False) -> dict:
     """
     Full recipe ingestion pipeline.
 
@@ -80,7 +91,19 @@ def ingest_url_task(self, url: str, user_id: int) -> dict:
     logger.info("[ingest] job=%s  attempt=%d  url=%s  user_id=%d",
                 job_id, attempt, url, user_id)
 
+    from app.agents.extractor_agent import RecipeIncompleteError  # noqa: PLC0415
+    from app.utils.net import UnsafeURLError  # noqa: PLC0415
+    from app.utils.text import clean_source_url  # noqa: PLC0415
+
+    url = clean_source_url(url)
+
     try:
+        # ── Step 0: Already imported? ─────────────────────────────────────────
+        existing_id = None if force else _existing_recipe_id(self.db, url, user_id)
+        if existing_id:
+            logger.info("[ingest] %s already imported as recipe %d", url, existing_id)
+            return {"recipe_id": existing_id, "duplicate": True, "user_id": user_id}
+
         # ── Step 1: Classify URL ──────────────────────────────────────────────
         _progress(self, "Classifying URL…")
         from app.agents.router_agent import URLType, classify_url  # noqa: PLC0415
@@ -89,7 +112,7 @@ def ingest_url_task(self, url: str, user_id: int) -> dict:
         logger.info("[ingest] URL type: %s", url_type)
 
         if url_type == URLType.unknown:
-            raise ValueError(f"Unsupported or malformed URL: {url!r}")
+            raise PermanentIngestError("This link isn't supported — paste a recipe page, YouTube or Instagram link.")
 
         # ── Step 2 + 3: Scrape / transcribe → extract ─────────────────────────
         from app.agents.extractor_agent import RecipeData  # noqa: PLC0415
@@ -121,7 +144,7 @@ def ingest_url_task(self, url: str, user_id: int) -> dict:
             structured_from_link = None
             try:
                 from app.services.youtube import extract_recipe_links  # noqa: PLC0415
-                recipe_links = extract_recipe_links(description)
+                recipe_links = _public_links(extract_recipe_links(description))
                 if recipe_links:
                     _progress(self, "Found recipe link in description, scraping…")
                     from app.services.scraper import scrape_url  # noqa: PLC0415
@@ -222,7 +245,7 @@ def ingest_url_task(self, url: str, user_id: int) -> dict:
             structured_from_link = None
             try:
                 from app.services.youtube import extract_recipe_links  # noqa: PLC0415
-                recipe_links = extract_recipe_links(description)
+                recipe_links = _public_links(extract_recipe_links(description))
                 if recipe_links:
                     _progress(self, "Found recipe link in caption, scraping…")
                     from app.services.scraper import scrape_url  # noqa: PLC0415
@@ -274,7 +297,7 @@ def ingest_url_task(self, url: str, user_id: int) -> dict:
                 _progress(self, "Transcribing Instagram audio…")
                 transcript = transcribe_instagram(url)
                 if not transcript.strip():
-                    raise RuntimeError(
+                    raise PermanentIngestError(
                         "Could not extract any content from this Instagram post — "
                         "the caption was empty and audio transcription failed. "
                         "This usually means Instagram requires authentication. "
@@ -326,6 +349,9 @@ def ingest_url_task(self, url: str, user_id: int) -> dict:
             len(recipe_data.steps),
             len(recipe_data.tags),
         )
+        from app.agents.extractor_agent import validate_recipe  # noqa: PLC0415
+        validate_recipe(recipe_data)
+        recipe_data.source_url = url
 
         # ── Step 4: Normalize ingredients ─────────────────────────────────────
         _progress(self, "Normalizing ingredients…")
@@ -346,7 +372,11 @@ def ingest_url_task(self, url: str, user_id: int) -> dict:
         recipe_id = _save_recipe(self.db, recipe_data, norm_map, user_id)
 
         logger.info("[ingest] Done — recipe_id=%d", recipe_id)
-        return {"recipe_id": recipe_id}
+        return {"recipe_id": recipe_id, "user_id": user_id}
+
+    except (PermanentIngestError, RecipeIncompleteError, UnsafeURLError) as exc:
+        logger.warning("[ingest] job=%s failed permanently: %s", job_id, exc)
+        raise PermanentIngestError(str(exc)) from None
 
     except Exception as exc:
         logger.exception("[ingest] job=%s failed (attempt %d): %s", job_id, attempt, exc)
@@ -369,6 +399,18 @@ def _progress(task: Task, message: str) -> None:
 
 # ─── Database persistence ─────────────────────────────────────────────────────
 
+def _existing_recipe_id(db: Session, url: str, user_id: int) -> Optional[int]:
+    """The user's recipe already imported from this (cleaned) URL, if any."""
+    from app.models import Recipe  # noqa: PLC0415
+    row = (
+        db.query(Recipe.id)
+        .filter(Recipe.owner_id == user_id, Recipe.source_url == url)
+        .order_by(Recipe.id)
+        .first()
+    )
+    return row[0] if row else None
+
+
 def _save_recipe(
     db: Session,
     recipe_data,
@@ -380,6 +422,11 @@ def _save_recipe(
     Returns the new recipe's integer ID.
     """
     from app.models import Ingredient, Recipe, Step, Tag  # noqa: PLC0415
+    from app.services.media import save_image  # noqa: PLC0415
+    from app.utils.text import canonical_unit  # noqa: PLC0415
+
+    # Keep our own copy — Instagram/CDN image links expire within days
+    image_url = save_image(recipe_data.image_url) or recipe_data.image_url
 
     # ── Recipe row ─────────────────────────────────────────────────────────────
     recipe = Recipe(
@@ -387,11 +434,13 @@ def _save_recipe(
         description=recipe_data.description,
         source_url=recipe_data.source_url,
         secondary_source_url=getattr(recipe_data, 'secondary_source_url', None),
-        image_url=recipe_data.image_url,
+        image_url=image_url,
         cook_time_minutes=recipe_data.cook_time,
         prep_time_minutes=recipe_data.prep_time,
         servings=recipe_data.servings,
         cuisine=getattr(recipe_data, 'cuisine', None),
+        difficulty=getattr(recipe_data, 'difficulty', None),
+        calories_per_serving=getattr(recipe_data, 'calories_per_serving', None),
         transcript=recipe_data.transcript,
         owner_id=user_id,
     )
@@ -403,12 +452,13 @@ def _save_recipe(
         norm = norm_map.get(ing.name)
         db.add(Ingredient(
             recipe_id=recipe.id,
-            name=ing.name,
+            name=ing.name[:500],
             amount=ing.amount,
-            unit=ing.unit,
+            unit=canonical_unit(ing.unit),
             normalized_name=(
                 norm.normalized_name if norm else ing.name.lower().strip()
             ),
+            parent_name=norm.parent if norm else None,
             category=(
                 norm.category if norm else "other"
             ),

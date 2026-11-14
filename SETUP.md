@@ -109,10 +109,10 @@ docker compose exec postgres psql -U recipeuser -d recipes -c \
 ## Where Your Data Lives
 
 - **Recipes, shopping lists, meal plans** → PostgreSQL, stored in the Docker volume `recipe-system_postgres_data` (under Docker's own directory, **not** in the repo folder).
-- **Recipe photos** are not downloaded — only the link to the original website is stored.
+- **Recipe photos** → `media/recipes/` in the repo folder. Each photo is downloaded at import time, because Instagram/CDN image links expire within days.
 - **Secrets** → `.env` in the repo folder. Back it up; it's the only copy of your database password.
 
-⚠️ Folder-based backup tools (e.g. Unraid's Appdata Backup) **do not** include Docker volumes. Export the database to a file they do include:
+⚠️ Folder-based backup tools (e.g. Unraid's Appdata Backup) include `media/` but **not** Docker volumes. Export the database to a file they do include:
 
 ```bash
 mkdir -p backups
@@ -215,6 +215,9 @@ You signed in on Clerk's hosted site instead of the app. Make sure the four `NEX
 - `NEXT_PUBLIC_BACKEND_URL` must be reachable from the browser (not `localhost` on another device), and must be `https` if the app is opened over `https`.
 - The address in the browser bar must be listed in `CORS_ORIGINS`.
 - Apply with `docker compose up -d`.
+
+### Import says "doesn't seem to contain a full recipe"
+Some Instagram/YouTube posts only say "recipe on my blog" or "link in bio". The app no longer invents a recipe from those. Open the blog page and import that link instead.
 
 ### Ingest job stays "pending" or fails
 ```bash

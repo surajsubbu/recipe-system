@@ -5,7 +5,7 @@ All ORM models are mapped with model_config = {"from_attributes": True}.
 from datetime import date, datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, computed_field, field_validator
 
 from app.models import MealType, UserRole
 
@@ -29,15 +29,27 @@ class IngredientBase(BaseModel):
 
 
 class IngredientCreate(IngredientBase):
-    pass
+    # Sent back unchanged by the edit form so categories survive a save;
+    # filled in by the server for new or renamed ingredients.
+    normalized_name: Optional[str] = None
+    parent_name: Optional[str] = None
+    category: Optional[str] = None
 
 
 class IngredientOut(IngredientBase):
     id: int
     normalized_name: Optional[str] = None
+    parent_name: Optional[str] = None
     category: Optional[str] = None
 
     model_config = {"from_attributes": True}
+
+    @computed_field
+    @property
+    def icon(self) -> str:
+        """Emoji for the ingredient row — from the ingredient dictionary, else its category."""
+        from app.services.ingredients import icon_for  # noqa: PLC0415
+        return icon_for(self.normalized_name, self.category, self.parent_name)
 
 
 # ─── Steps ────────────────────────────────────────────────────────────────────
@@ -128,6 +140,12 @@ class PaginatedRecipes(BaseModel):
     page_size: int
     items: List[RecipeSummary]
 
+    @computed_field
+    @property
+    def pages(self) -> int:
+        """Total page count — the frontend uses it to show pagination controls."""
+        return max(1, -(-self.total // self.page_size))
+
 
 # ─── Ingest jobs ──────────────────────────────────────────────────────────────
 
@@ -137,8 +155,8 @@ class IngestRequest(BaseModel):
     @field_validator("url")
     @classmethod
     def url_must_be_safe(cls, v: str) -> str:
-        import ipaddress  # noqa: PLC0415
-        from urllib.parse import urlparse  # noqa: PLC0415
+        from app.utils.net import UnsafeURLError, assert_public_url  # noqa: PLC0415
+        from app.utils.text import clean_source_url  # noqa: PLC0415
 
         v = v.strip()
         if not v:
@@ -146,40 +164,12 @@ class IngestRequest(BaseModel):
         if len(v) > 2048:
             raise ValueError("URL must be 2048 characters or fewer")
 
-        # Prepend scheme if missing so urlparse works
-        parse_target = v if "://" in v else f"https://{v}"
+        # Prepend scheme if missing, then drop tracking params (utm_*, igsh…)
+        v = clean_source_url(v if "://" in v else f"https://{v}")
         try:
-            parsed = urlparse(parse_target)
-        except Exception:
-            raise ValueError("Invalid URL")
-
-        if parsed.scheme not in ("http", "https"):
-            raise ValueError("Only http and https URLs are supported")
-
-        host = (parsed.hostname or "").lower()
-        if not host:
-            raise ValueError("URL must have a valid hostname")
-
-        # Block obvious localhost names
-        if host in ("localhost", "local", "broadcasthost"):
-            raise ValueError("URLs pointing to private or internal addresses are not allowed")
-
-        # Block raw IP addresses in private/reserved ranges (SSRF protection)
-        try:
-            addr = ipaddress.ip_address(host)
-            if (
-                addr.is_private
-                or addr.is_loopback
-                or addr.is_link_local
-                or addr.is_reserved
-                or addr.is_multicast
-            ):
-                raise ValueError("URLs pointing to private or internal addresses are not allowed")
-        except ValueError as exc:
-            if "private" in str(exc) or "internal" in str(exc):
-                raise
-            # Not a raw IP address — hostname is fine (we don't resolve DNS here)
-
+            assert_public_url(v)
+        except UnsafeURLError as exc:
+            raise ValueError(str(exc)) from exc
         return v
 
 
@@ -208,16 +198,34 @@ class ShoppingItemUpdate(BaseModel):
     category: Optional[str] = None
 
 
+class ShoppingItemSourceOut(BaseModel):
+    """One recipe that asked for this item, and how much of it."""
+    recipe_id: int
+    recipe_title: Optional[str] = None
+    amount: Optional[float] = None
+    unit: Optional[str] = None
+    ingredient_name: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
 class ShoppingItemOut(BaseModel):
     id: int
     name: str
+    parent_name: Optional[str] = None
     amount: Optional[float] = None
     unit: Optional[str] = None
     checked: bool
     category: Optional[str] = None
-    recipe_id: Optional[int] = None
+    sources: List[ShoppingItemSourceOut] = []
 
     model_config = {"from_attributes": True}
+
+    @computed_field
+    @property
+    def icon(self) -> str:
+        from app.services.ingredients import icon_for  # noqa: PLC0415
+        return icon_for(self.name, self.category, self.parent_name)
 
 
 class ShoppingListOut(BaseModel):
@@ -259,7 +267,9 @@ class UserOut(BaseModel):
     id: int
     clerk_id: str
     email: str
+    display_name: Optional[str] = None
     role: UserRole
+    created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
 
@@ -303,6 +313,7 @@ class PaginatedCollections(BaseModel):
 # ─── Pantry Items ─────────────────────────────────────────────────────────────
 
 class PantryItemCreate(BaseModel):
+    # May be a free-text line like "500g paneer" when quantity/unit are omitted
     normalized_name: str
     quantity: Optional[float] = None
     unit: Optional[str] = None
@@ -328,13 +339,34 @@ class PantryItemOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @computed_field
+    @property
+    def parent_name(self) -> Optional[str]:
+        from app.services.ingredients import resolve  # noqa: PLC0415
+        info = resolve(self.normalized_name)
+        return info.parent if info else None
+
+    @computed_field
+    @property
+    def icon(self) -> str:
+        from app.services.ingredients import icon_for  # noqa: PLC0415
+        return icon_for(self.normalized_name, self.category, self.parent_name)
+
+
+class PantryImportResult(BaseModel):
+    added: int
+    merged: int
+    skipped: int
+    items: List[PantryItemOut]
+
 
 # ─── Cook from Pantry ─────────────────────────────────────────────────────────
 
 class CookableRecipe(RecipeSummary):
     match_percentage: float       # 0.0–1.0
     matched_ingredients: int
-    total_ingredients: int
+    total_ingredients: int          # basics (salt, oil…) are not counted
+    missing_ingredients: List[str] = []
 
 
 # ─── Webhooks ─────────────────────────────────────────────────────────────────

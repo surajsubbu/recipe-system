@@ -6,6 +6,7 @@ import os
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 load_dotenv()
@@ -33,6 +34,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# ─── Local recipe images (see app/services/media.py) ──────────────────────────
+
+from app.services.media import MEDIA_ROOT  # noqa: E402
+
+(MEDIA_ROOT / "recipes").mkdir(parents=True, exist_ok=True)
+app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 
 # ─── Routers ──────────────────────────────────────────────────────────────────
 

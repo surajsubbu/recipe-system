@@ -117,6 +117,7 @@ class Ingredient(Base):
     amount          = Column(Float)
     unit            = Column(String(100))
     normalized_name = Column(String(500))
+    parent_name     = Column(String(500), nullable=True)  # ingredient family, e.g. "cheese" for "feta cheese"
     category        = Column(String(100))   # grocery category (produce, dairy, …)
     section         = Column(String(255), nullable=True)  # recipe section (e.g. "For the Crust")
 
@@ -162,14 +163,34 @@ class ShoppingItem(Base):
 
     id            = Column(Integer, primary_key=True, index=True)
     list_id       = Column(Integer, ForeignKey("shopping_lists.id", ondelete="CASCADE"), nullable=False, index=True)
-    recipe_id     = Column(Integer, ForeignKey("recipes.id",         ondelete="SET NULL"), nullable=True)
     name          = Column(String(500), nullable=False)
+    parent_name   = Column(String(500), nullable=True)  # ingredient family, e.g. "cheese"
     amount        = Column(Float)
     unit          = Column(String(100))
     category      = Column(String(100))
     checked       = Column(Boolean, default=False, nullable=False)
 
-    shopping_list: Optional["ShoppingList"] = relationship("ShoppingList", back_populates="items")
+    shopping_list: Optional["ShoppingList"]   = relationship("ShoppingList",       back_populates="items")
+    sources:       List["ShoppingItemSource"] = relationship("ShoppingItemSource", back_populates="item", cascade="all, delete-orphan", passive_deletes=True, order_by="ShoppingItemSource.id")
+
+
+class ShoppingItemSource(Base):
+    """One recipe's contribution to a (possibly merged) shopping item."""
+    __tablename__ = "shopping_item_sources"
+
+    id              = Column(Integer, primary_key=True, index=True)
+    item_id         = Column(Integer, ForeignKey("shopping_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    recipe_id       = Column(Integer, ForeignKey("recipes.id",        ondelete="CASCADE"), nullable=False, index=True)
+    amount          = Column(Float)
+    unit            = Column(String(100))
+    ingredient_name = Column(String(500))   # the recipe's own wording, e.g. "feta, crumbled"
+
+    item:   Optional["ShoppingItem"] = relationship("ShoppingItem", back_populates="sources")
+    recipe: Optional["Recipe"]       = relationship("Recipe")
+
+    @property
+    def recipe_title(self) -> Optional[str]:
+        return self.recipe.title if self.recipe else None
 
 
 class MealPlan(Base):
@@ -220,6 +241,10 @@ class PantryItem(Base):
     category        = Column(String(100), nullable=True)
     expires_on      = Column(Date, nullable=True)
     updated_at      = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("owner_id", "normalized_name", name="uq_pantry_owner_name"),
+    )
 
     owner: Optional["User"] = relationship("User")
 

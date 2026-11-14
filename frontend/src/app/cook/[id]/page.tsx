@@ -46,8 +46,8 @@ export default function CookPage() {
           setShowVideo(true);
         }
         // Request wake lock when entering cook mode
-        requestWakeLock().then(() => {
-          showToast("Screen will stay on while cooking");
+        requestWakeLock().then((on) => {
+          if (on) showToast("Screen will stay on while cooking");
         });
       } catch {
         router.push(`/recipe/${id}`);
@@ -125,14 +125,14 @@ export default function CookPage() {
         </button>
 
         {/* Progress dots */}
-        <div className="flex gap-1.5" role="list" aria-label="Steps">
+        <div className="flex min-w-0 flex-1 flex-wrap justify-center gap-1.5 px-2" role="list" aria-label="Steps">
           {steps.map((_, i) => (
             <button
               key={i}
               onClick={() => setCurrentStep(i)}
               role="listitem"
               className={cn(
-                "h-2 rounded-full transition-all",
+                "no-touch-min h-2 rounded-full transition-all",
                 i === currentStep
                   ? "w-6 bg-primary"
                   : i < currentStep

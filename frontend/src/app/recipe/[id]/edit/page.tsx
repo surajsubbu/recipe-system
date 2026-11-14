@@ -21,6 +21,7 @@ interface EditableIngredient {
   name: string;
   amount: string;
   unit: string;
+  section: string | null; // kept as-is ("For the sauce" etc.)
 }
 
 // ─── Editable Step ────────────────────────────────────────────────────────────
@@ -29,6 +30,8 @@ interface EditableStep {
   key: number;
   instruction: string;
   timer_seconds: string;
+  section: string | null;
+  video_timestamp_seconds: number | null; // YouTube seek point, not editable here
 }
 
 let nextKey = 1;
@@ -83,6 +86,7 @@ export default function EditRecipePage() {
             name: ing.name,
             amount: ing.amount?.toString() ?? "",
             unit: ing.unit ?? "",
+            section: ing.section,
           }))
         );
         setSteps(
@@ -90,6 +94,8 @@ export default function EditRecipePage() {
             key: genKey(),
             instruction: s.instruction,
             timer_seconds: s.timer_seconds?.toString() ?? "",
+            section: s.section,
+            video_timestamp_seconds: s.video_timestamp_seconds,
           }))
         );
       } catch {
@@ -114,7 +120,7 @@ export default function EditRecipePage() {
   function addIngredient() {
     setIngredients((prev) => [
       ...prev,
-      { key: genKey(), name: "", amount: "", unit: "" },
+      { key: genKey(), name: "", amount: "", unit: "", section: null },
     ]);
   }
 
@@ -136,7 +142,7 @@ export default function EditRecipePage() {
   function addStep() {
     setSteps((prev) => [
       ...prev,
-      { key: genKey(), instruction: "", timer_seconds: "" },
+      { key: genKey(), instruction: "", timer_seconds: "", section: null, video_timestamp_seconds: null },
     ]);
   }
 
@@ -180,6 +186,7 @@ export default function EditRecipePage() {
               name: ing.name.trim(),
               amount: ing.amount ? parseFloat(ing.amount) : null,
               unit: ing.unit.trim() || null,
+              section: ing.section,
             })),
           steps: steps
             .filter((s) => s.instruction.trim())
@@ -189,6 +196,8 @@ export default function EditRecipePage() {
               timer_seconds: s.timer_seconds
                 ? parseInt(s.timer_seconds)
                 : null,
+              section: s.section,
+              video_timestamp_seconds: s.video_timestamp_seconds,
             })),
           tags: tags
             .split(",")

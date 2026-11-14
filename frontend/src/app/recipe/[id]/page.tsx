@@ -1,9 +1,9 @@
 "use client";
 
+import { RecipeImage } from "@/components/RecipeImage";
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { recipesApi, shoppingApi, mealPlanApi, collectionsApi } from "@/lib/api";
 import type { Recipe, MealType, Collection } from "@/lib/types";
@@ -11,7 +11,7 @@ import { ServingsScaler } from "@/components/ServingsScaler";
 import { IngredientChecklist } from "@/components/IngredientChecklist";
 import { StepTimer } from "@/components/StepTimer";
 import { PageSpinner } from "@/components/LoadingSpinner";
-import { cn, formatCookTime, formatDate, totalTime, convertUnit, isYouTubeUrl, getYouTubeVideoId, isInstagramUrl, isIngredientStaple, type UnitSystem } from "@/lib/utils";
+import { cn, formatCookTime, formatDate, totalTime, convertUnit, isYouTubeUrl, getYouTubeVideoId, isInstagramUrl, isIngredientStaple, localIsoDate, type UnitSystem } from "@/lib/utils";
 import {
   ArrowLeftIcon,
   ClockIcon,
@@ -157,12 +157,12 @@ export default function RecipeDetailPage() {
           className="group relative block aspect-video w-full overflow-hidden bg-black"
           aria-label="Watch on Instagram"
         >
-          <Image
+          <RecipeImage
             src={recipe.image_url}
-            alt={recipe.title}
-            fill
+            title={recipe.title}
             priority
-            className="object-cover opacity-80 transition-opacity group-hover:opacity-60"
+            placeholderSize="lg"
+            className="opacity-80 transition-opacity group-hover:opacity-60"
             sizes="(max-width: 672px) 100vw, 672px"
           />
           {/* Instagram play overlay */}
@@ -177,12 +177,11 @@ export default function RecipeDetailPage() {
         </a>
       ) : recipe.image_url ? (
         <div className="relative aspect-video w-full overflow-hidden bg-muted">
-          <Image
+          <RecipeImage
             src={recipe.image_url}
-            alt={recipe.title}
-            fill
+            title={recipe.title}
             priority
-            className="object-cover"
+            placeholderSize="lg"
             sizes="(max-width: 672px) 100vw, 672px"
           />
         </div>
@@ -213,9 +212,12 @@ export default function RecipeDetailPage() {
             <span>Cook: {formatCookTime(recipe.cook_time_minutes)}</span>
           )}
           {recipe.calories_per_serving && (
-            <span className="flex items-center gap-1">
-              <FireIcon className="h-4 w-4" aria-hidden="true" />
-              {recipe.calories_per_serving} kcal
+            <span
+              className="flex items-center gap-1"
+              title="Estimated by AI from the ingredients — not a nutrition label"
+            >
+              <FireIcon className="h-4 w-4" aria-hidden="true" />≈ {recipe.calories_per_serving} kcal
+              <span className="text-xs text-muted-foreground/70">/ serving (est.)</span>
             </span>
           )}
           {recipe.cuisine && (
@@ -616,7 +618,7 @@ function MealPlanModal({
 }) {
   const { getToken } = useAuth();
   const [date, setDate] = useState(
-    () => new Date().toISOString().slice(0, 10)
+    () => localIsoDate()
   );
   const [mealType, setMealType] = useState<MealType>("dinner");
   const [saving, setSaving] = useState(false);

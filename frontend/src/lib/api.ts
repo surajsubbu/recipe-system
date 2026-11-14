@@ -5,6 +5,7 @@
  * Throws ApiError on non-2xx responses.
  */
 
+import { BACKEND_URL } from "./utils";
 import type {
   Recipe,
   RecipeCreate,
@@ -16,10 +17,12 @@ import type {
   IngestRequest,
   ShoppingList,
   ShoppingItem,
+  ShoppingItemCreate,
   ShoppingItemUpdate,
   MealPlan,
   MealPlanCreate,
   WeekMealPlan,
+  MealPlanShoppingResult,
   User,
   UserRoleUpdate,
   InviteRequest,
@@ -29,14 +32,14 @@ import type {
   CollectionUpdate,
   PaginatedCollections,
   PantryItem,
+  PantryImportResult,
   PantryItemCreate,
   PantryItemUpdate,
 } from "./types";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
-const BACKEND =
-  process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000";
+const BACKEND = BACKEND_URL;
 
 // ─── Error class ──────────────────────────────────────────────────────────────
 
@@ -61,11 +64,27 @@ async function handleResponse<T>(res: Response): Promise<T> {
   let message = res.statusText;
   try {
     const body = await res.json();
-    message = body?.detail ?? message;
+    message = formatDetail(body?.detail) ?? message;
   } catch {
     // ignore parse error
   }
   throw new ApiError(res.status, message);
+}
+
+/**
+ * FastAPI sends `detail` as a string, or as a list of validation errors
+ * ({ loc, msg }) for 422s — turn either into readable text.
+ */
+function formatDetail(detail: unknown): string | null {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((d) => (d && typeof d === "object" && "msg" in d ? String((d as { msg: unknown }).msg) : null))
+      .filter(Boolean)
+      .map((m) => (m as string).replace(/^Value error, /, ""));
+    return msgs.length ? msgs.join(" · ") : null;
+  }
+  return null;
 }
 
 /**
@@ -175,6 +194,13 @@ export const shoppingApi = {
     });
   },
 
+  /** Add one typed item; the server splits amount/unit and picks the category */
+  addItem: (data: ShoppingItemCreate, token: string | null): Promise<ShoppingItem> =>
+    apiFetch<ShoppingItem>("/shopping-list/items", token, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
   updateItem: (
     itemId: number,
     data: ShoppingItemUpdate,
@@ -190,8 +216,9 @@ export const shoppingApi = {
       method: "DELETE",
     }),
 
-  clearChecked: (token: string | null): Promise<ShoppingList> =>
-    apiFetch<ShoppingList>("/shopping-list/clear-checked", token, {
+  /** Returns nothing (204) — refetch the list afterwards */
+  clearChecked: (token: string | null): Promise<void> =>
+    apiFetch<void>("/shopping-list/clear-checked", token, {
       method: "DELETE",
     }),
 
@@ -220,8 +247,8 @@ export const mealPlanApi = {
     startDate: string,
     endDate: string,
     token: string | null
-  ): Promise<ShoppingList> =>
-    apiFetch<ShoppingList>(
+  ): Promise<MealPlanShoppingResult> =>
+    apiFetch<MealPlanShoppingResult>(
       `/meal-plan/shopping-list?start_date=${startDate}&end_date=${endDate}`,
       token,
       { method: "POST" }
@@ -231,6 +258,9 @@ export const mealPlanApi = {
 // ─── Users (admin) ────────────────────────────────────────────────────────────
 
 export const usersApi = {
+  me: (token: string | null): Promise<User> =>
+    apiFetch<User>("/users/me", token),
+
   list: (token: string | null): Promise<User[]> =>
     apiFetch<User[]>("/users", token),
 
@@ -352,8 +382,8 @@ export const pantryApi = {
 
   importFromShoppingList: (
     token: string | null
-  ): Promise<PantryItem[]> =>
-    apiFetch<PantryItem[]>("/pantry/import-shopping-list", token, {
+  ): Promise<PantryImportResult> =>
+    apiFetch<PantryImportResult>("/pantry/import-shopping-list", token, {
       method: "POST",
     }),
 };

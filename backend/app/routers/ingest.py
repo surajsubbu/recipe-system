@@ -5,11 +5,15 @@ POST /ingest         { url }  → 202 + { job_id, status: "pending" }
 GET  /ingest/{job_id}         → { job_id, status, recipe_id?, error? }
 
 The actual extraction work is done by the Celery task defined in
-app/tasks/ingest.py (implemented in Step 3/4).  This router just enqueues
-the task and polls Celery's result backend (Redis) for status.
+app/tasks/ingest.py. This router just enqueues the task and polls Celery's
+result backend (Redis) for status. Job ids are tied to the user who started
+them, so nobody can read someone else's import.
 """
 import logging
+import os
 from typing import Optional
+
+import redis
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +26,13 @@ from app.schemas import IngestJobOut, IngestRequest
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+_OWNER_TTL = 2 * 86_400   # outlives Celery's result_expires (1 day)
+_redis = redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"), decode_responses=True)
+
+
+def _owner_key(job_id: str) -> str:
+    return f"ingest_owner:{job_id}"
 
 # Celery task states → our API status vocabulary
 _STATE_MAP = {
@@ -52,20 +63,14 @@ async def start_ingest(
     Accepts any web URL or YouTube link.
     Returns a job_id for polling.  The AI pipeline runs asynchronously.
     """
-    try:
-        # Lazy import so the module loads even before Step 3 tasks exist
-        from app.tasks.ingest import ingest_url_task  # noqa: PLC0415
+    from app.tasks.ingest import ingest_url_task  # noqa: PLC0415
 
+    try:
         task = ingest_url_task.delay(data.url, current_user.id)
+        _redis.set(_owner_key(task.id), current_user.id, ex=_OWNER_TTL)
         logger.info("Enqueued ingest job %s for user %d url=%s", task.id, current_user.id, data.url)
         return IngestJobOut(job_id=task.id, status="pending")
 
-    except ImportError:
-        # Tasks module not yet implemented (Step 3) — return a clear error
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail="Ingestion pipeline not yet available (Step 3).",
-        )
     except Exception as exc:
         logger.exception("Failed to enqueue ingest job")
         raise HTTPException(
@@ -92,6 +97,10 @@ async def get_ingest_status(
       status=done      — finished; recipe_id is set
       status=failed    — something went wrong; error message is set
     """
+    owner = _redis.get(_owner_key(job_id))
+    if owner is None or owner != str(current_user.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import job not found")
+
     try:
         from app.worker import celery_app  # noqa: PLC0415
 

@@ -51,12 +51,12 @@ def pull_ollama_model(model: str | None = None) -> None:
     """
     Ensure the configured Ollama model is downloaded.
 
-    Uses OLLAMA_MODEL from .env (default: llama3.2:7b).
+    Uses OLLAMA_MODEL from .env (default: llama3.2:3b).
     Safe to run repeatedly — Ollama skips the download if already present.
     """
     from app.services.ollama import is_available, pull_model  # noqa: PLC0415
 
-    target = model or os.getenv("OLLAMA_MODEL", "llama3.2:7b")
+    target = model or os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 
     if not is_available():
         logger.warning(
@@ -86,10 +86,13 @@ def health_ping() -> None:
     the beat scheduler and workers are alive.
     """
     from app.services.whisper_utils import is_loaded  # noqa: PLC0415
-    from app.services.ollama import is_available      # noqa: PLC0415
+    from app.services.ollama import OLLAMA_ENABLED, is_available  # noqa: PLC0415
 
     whisper_status = "warm" if is_loaded() else "cold"
-    ollama_status  = "up"   if is_available() else "down"
+    if not OLLAMA_ENABLED:
+        ollama_status = "disabled"
+    else:
+        ollama_status = "up" if is_available() else "down"
 
     logger.info(
         "[maintenance] health_ping  whisper=%s  ollama=%s",

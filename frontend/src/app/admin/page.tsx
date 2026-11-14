@@ -18,15 +18,18 @@ import {
 
 // ─── Health status badge ──────────────────────────────────────────────────────
 
-function StatusDot({ status }: { status: "healthy" | "degraded" | "unhealthy" | undefined }) {
+// Backend uses healthy|degraded|unhealthy overall and ok|degraded|error per service
+type AnyStatus = "healthy" | "ok" | "degraded" | "unhealthy" | "error";
+
+function StatusDot({ status }: { status: AnyStatus | undefined }) {
   if (!status) return null;
   return (
     <span
       className={cn(
         "inline-flex h-2.5 w-2.5 rounded-full",
-        status === "healthy" && "bg-green-400",
+        (status === "healthy" || status === "ok") && "bg-green-400",
         status === "degraded" && "bg-yellow-400",
-        status === "unhealthy" && "bg-red-400"
+        (status === "unhealthy" || status === "error") && "bg-red-400"
       )}
       aria-label={status}
     />
@@ -36,10 +39,7 @@ function StatusDot({ status }: { status: "healthy" | "degraded" | "unhealthy" | 
 function HealthCard({ health }: { health: DetailedHealth | null }) {
   if (!health) return null;
 
-  const services = Object.entries(health.services) as [
-    string,
-    { status: "healthy" | "degraded" | "unhealthy"; latency_ms: number | null; detail: string | null }
-  ][];
+  const services = Object.entries(health.checks ?? {});
 
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
@@ -68,9 +68,9 @@ function HealthCard({ health }: { health: DetailedHealth | null }) {
             <span
               className={cn(
                 "text-xs capitalize",
-                svc.status === "healthy" && "text-green-400",
+                svc.status === "ok" && "text-green-400",
                 svc.status === "degraded" && "text-yellow-400",
-                svc.status === "unhealthy" && "text-red-400"
+                svc.status === "error" && "text-red-400"
               )}
             >
               {svc.status}
@@ -80,9 +80,9 @@ function HealthCard({ health }: { health: DetailedHealth | null }) {
                 {svc.latency_ms}ms
               </span>
             )}
-            {svc.detail && (
+            {(svc.detail || svc.error) && (
               <span className="ml-2 truncate text-xs text-muted-foreground">
-                {svc.detail}
+                {svc.detail || svc.error}
               </span>
             )}
           </div>
@@ -124,7 +124,7 @@ function UserRow({
         </div>
       </td>
       <td className="py-3 pr-4 text-xs text-muted-foreground">
-        {formatDate(user.created_at)}
+        {user.created_at ? formatDate(user.created_at) : "—"}
       </td>
       <td className="py-3">
         <select
@@ -251,8 +251,8 @@ export default function AdminPage() {
       const token = await getToken();
       const updated = await usersApi.updateRole(userId, { role }, token);
       setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
-    } catch {
-      // ignore
+    } catch (err) {
+      alert(err instanceof Error ? `Couldn't change role: ${err.message}` : "Couldn't change role.");
     }
   }
 

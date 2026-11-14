@@ -1,5 +1,6 @@
 "use client";
 
+import { RecipeImage } from "@/components/RecipeImage";
 import { useEffect, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
@@ -73,7 +74,7 @@ export default function CollectionsPage() {
   if (loading) return <PageSpinner />;
 
   return (
-    <div className="pb-nav px-safe mx-auto max-w-3xl px-4 pt-6">
+    <div className="px-safe mx-auto max-w-3xl px-4 pt-6">
       {/* Header */}
       <div className="mb-6 flex items-center justify-between">
         <div>
@@ -209,11 +210,11 @@ function CollectionCard({
       >
         {col.cover_image_url ? (
           <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <RecipeImage
               src={col.cover_image_url}
-              alt={col.name}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              title={col.name}
+              sizes="(max-width: 640px) 50vw, 33vw"
+              className="transition-transform duration-300 group-hover:scale-105"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
           </>

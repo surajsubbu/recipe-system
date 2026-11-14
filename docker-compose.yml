@@ -63,6 +63,7 @@ services:
     volumes:
       - ./backend:/app
       - whisper_models:/root/.cache/whisper
+      - ./media:/app/media          # downloaded recipe images (backed up with appdata)
     ports:
       - "8001:8000"
     depends_on:
@@ -95,6 +96,7 @@ services:
     volumes:
       - ./backend:/app
       - whisper_models:/root/.cache/whisper
+      - ./media:/app/media          # downloaded recipe images (backed up with appdata)
     depends_on:
       postgres:
         condition: service_healthy

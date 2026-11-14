@@ -102,12 +102,6 @@ celery_app.conf.beat_schedule = {
         "schedule": crontab(minute=0, hour="*/12"),
         "options":  {"queue": "maintenance"},
     },
-    # Ensure the Ollama model is downloaded daily
-    "pull-ollama-model": {
-        "task":     "app.tasks.maintenance.pull_ollama_model",
-        "schedule": crontab(minute=30, hour=3),   # 03:30 UTC
-        "options":  {"queue": "maintenance"},
-    },
     # Log system health every 5 minutes (visible in Flower)
     "health-ping": {
         "task":     "app.tasks.maintenance.health_ping",
@@ -115,6 +109,15 @@ celery_app.conf.beat_schedule = {
         "options":  {"queue": "maintenance"},
     },
 }
+
+# Ensure the Ollama model is downloaded daily — only when the optional
+# ollama service is enabled (OLLAMA_ENABLED=true)
+if os.getenv("OLLAMA_ENABLED", "").lower() in ("1", "true", "yes"):
+    celery_app.conf.beat_schedule["pull-ollama-model"] = {
+        "task":     "app.tasks.maintenance.pull_ollama_model",
+        "schedule": crontab(minute=30, hour=3),   # 03:30 UTC
+        "options":  {"queue": "maintenance"},
+    }
 
 # ─── Worker signals ───────────────────────────────────────────────────────────
 

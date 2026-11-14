@@ -6,17 +6,22 @@ export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 
 export type IngestStatus = "pending" | "running" | "done" | "failed";
 
+/** Shopping categories — see INGREDIENT_CATEGORIES in lib/utils.ts */
 export type IngredientCategory =
-  | "produce"
+  | "vegetables"
+  | "herbs"
+  | "fruit"
   | "dairy"
-  | "meat"
-  | "seafood"
-  | "pantry"
-  | "spices"
-  | "bakery"
-  | "frozen"
-  | "beverages"
+  | "plant_based"
+  | "meat_fish"
+  | "legumes"
+  | "grains"
+  | "whole_spices"
+  | "ground_spices"
+  | "nuts"
   | "condiments"
+  | "frozen"
+  | "basics"
   | "other";
 
 // ─── Core Models ──────────────────────────────────────────────────────────────
@@ -32,8 +37,11 @@ export interface Ingredient {
   amount: number | null;
   unit: string | null;
   normalized_name: string | null;
+  parent_name?: string | null;
   category: IngredientCategory | null;
   section: string | null;
+  /** Emoji chosen by the backend from its ingredient dictionary */
+  icon: string;
 }
 
 export interface Step {
@@ -59,9 +67,8 @@ export interface Recipe {
   cuisine: string | null;
   difficulty: string | null;
   transcript: string | null;
-  owner_id: number;
   created_at: string; // ISO datetime
-  updated_at: string; // ISO datetime
+  updated_at: string | null; // ISO datetime
   ingredients: Ingredient[];
   steps: Step[];
   tags: Tag[];
@@ -77,6 +84,7 @@ export interface RecipeSummary {
   prep_time_minutes: number | null;
   cook_time_minutes: number | null;
   servings: number | null;
+  calories_per_serving: number | null;
   cuisine: string | null;
   difficulty: string | null;
   tags: Tag[];
@@ -87,6 +95,7 @@ export interface CookableRecipe extends RecipeSummary {
   match_percentage: number
   matched_ingredients: number
   total_ingredients: number
+  missing_ingredients: string[]
 }
 
 export interface PaginatedRecipes {
@@ -103,12 +112,15 @@ export interface IngredientCreate {
   name: string;
   amount?: number | null;
   unit?: string | null;
+  section?: string | null;
 }
 
 export interface StepCreate {
   order: number;
   instruction: string;
   timer_seconds?: number | null;
+  video_timestamp_seconds?: number | null;
+  section?: string | null;
 }
 
 export interface RecipeCreate {
@@ -145,21 +157,42 @@ export interface IngestRequest {
 
 // ─── Shopping List ────────────────────────────────────────────────────────────
 
+/** One recipe that asked for a shopping item, and how much of it */
+export interface ShoppingItemSource {
+  recipe_id: number;
+  recipe_title: string | null;
+  amount: number | null;
+  unit: string | null;
+  /** The recipe's own wording, e.g. "feta, crumbled" */
+  ingredient_name: string | null;
+}
+
 export interface ShoppingItem {
   id: number;
   name: string;
+  /** Ingredient family, e.g. "cheese" for "feta" */
+  parent_name: string | null;
   amount: number | null;
   unit: string | null;
   category: IngredientCategory | null;
   checked: boolean;
-  recipe_id: number | null;
+  /** Empty for items typed in by hand */
+  sources: ShoppingItemSource[];
+  icon: string;
 }
 
 export interface ShoppingList {
   id: number;
-  owner_id: number;
   created_at: string;
   items: ShoppingItem[];
+}
+
+export interface ShoppingItemCreate {
+  /** Free text is fine: "2 cups milk", "500g paneer", "toilet paper" */
+  name: string;
+  amount?: number | null;
+  unit?: string | null;
+  category?: string | null;
 }
 
 export interface ShoppingItemUpdate {
@@ -176,8 +209,8 @@ export interface MealPlan {
   planned_date: string; // ISO date "YYYY-MM-DD"
   meal_type: MealType;
   recipe_id: number;
-  recipe: RecipeSummary;
-  owner_id: number;
+  /** null if the recipe was deleted in the meantime */
+  recipe: RecipeSummary | null;
 }
 
 export interface MealPlanCreate {
@@ -187,8 +220,14 @@ export interface MealPlanCreate {
 }
 
 export interface WeekMealPlan {
-  week_of: string; // "YYYY-MM-DD" Monday of the week
+  week_start: string; // "YYYY-MM-DD" Monday
+  week_end: string;   // "YYYY-MM-DD" Sunday
   entries: MealPlan[];
+}
+
+export interface MealPlanShoppingResult {
+  added: number;
+  shopping_list_id?: number;
 }
 
 // ─── Users ────────────────────────────────────────────────────────────────────
@@ -199,7 +238,7 @@ export interface User {
   email: string;
   display_name: string | null;
   role: UserRole;
-  created_at: string;
+  created_at: string | null;
 }
 
 export interface UserRoleUpdate {
@@ -245,11 +284,20 @@ export interface PaginatedCollections {
 export interface PantryItem {
   id: number;
   normalized_name: string;
+  parent_name: string | null;
   quantity: number | null;
   unit: string | null;
   category: string | null;
   expires_on: string | null;
   updated_at: string;
+  icon: string;
+}
+
+export interface PantryImportResult {
+  added: number;
+  merged: number;
+  skipped: number;
+  items: PantryItem[];
 }
 
 export interface PantryItemCreate {
@@ -273,21 +321,19 @@ export interface PantryItemUpdate {
 
 export type HealthStatus = "healthy" | "degraded" | "unhealthy";
 
+/** Per-service check as returned by GET /health/detailed */
 export interface ServiceHealth {
-  status: HealthStatus;
-  latency_ms: number | null;
-  detail: string | null;
+  status: "ok" | "degraded" | "error";
+  latency_ms?: number | null;
+  detail?: string | null;
+  error?: string | null;
+  [extra: string]: unknown;
 }
 
 export interface DetailedHealth {
+  service: string;
   overall: HealthStatus;
-  services: {
-    postgres: ServiceHealth;
-    redis: ServiceHealth;
-    celery: ServiceHealth;
-    ollama: ServiceHealth;
-    whisper: ServiceHealth;
-  };
+  checks: Record<string, ServiceHealth>;
 }
 
 // ─── API error ────────────────────────────────────────────────────────────────

@@ -1,13 +1,13 @@
 "use client";
 
+import { RecipeImage } from "@/components/RecipeImage";
 import { useEffect, useState, useCallback } from "react";
 import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
-import Image from "next/image";
 import { mealPlanApi, shoppingApi } from "@/lib/api";
 import type { WeekMealPlan, MealPlan, MealType } from "@/lib/types";
 import { PageSpinner } from "@/components/LoadingSpinner";
-import { cn, weekMonday, addDays, shortWeekday, formatDate } from "@/lib/utils";
+import { cn, weekMonday, addDays, shortWeekday, formatDate, localIsoDate } from "@/lib/utils";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -83,8 +83,12 @@ export default function MealPlanPage() {
     try {
       const token = await getToken();
       const endDate = addDays(weekOf, 6);
-      await mealPlanApi.generateShoppingList(weekOf, endDate, token);
-      showToast("Week added to shopping list!");
+      const { added } = await mealPlanApi.generateShoppingList(weekOf, endDate, token);
+      showToast(
+        added > 0
+          ? `Added ${added} item${added !== 1 ? "s" : ""} to the shopping list`
+          : "Nothing to add for this week"
+      );
     } catch {
       showToast("Failed to generate shopping list.");
     }
@@ -102,7 +106,7 @@ export default function MealPlanPage() {
     entryMap.get(entry.planned_date)!.set(entry.meal_type, entry);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localIsoDate();
   const isCurrentWeek = weekOf === weekMonday();
 
   return (
@@ -219,33 +223,28 @@ export default function MealPlanPage() {
                         {entry ? (
                           <>
                             {/* Recipe thumbnail */}
-                            {entry.recipe.image_url ? (
-                              <div className="relative h-8 w-8 flex-shrink-0 overflow-hidden rounded-lg bg-muted">
-                                <Image
-                                  src={entry.recipe.image_url}
-                                  alt={entry.recipe.title}
-                                  fill
-                                  className="object-cover"
-                                  sizes="32px"
-                                />
-                              </div>
-                            ) : (
-                              <div className="h-8 w-8 flex-shrink-0 rounded-lg bg-muted" />
-                            )}
+                            <div className="relative h-8 w-8 flex-shrink-0 overflow-hidden rounded-lg bg-muted">
+                              <RecipeImage
+                                src={entry.recipe?.image_url}
+                                title={entry.recipe?.title ?? "?"}
+                                sizes="32px"
+                                placeholderSize="sm"
+                              />
+                            </div>
 
                             {/* Recipe name */}
                             <Link
                               href={`/recipe/${entry.recipe_id}`}
                               className="flex-1 truncate text-sm text-foreground hover:text-primary"
                             >
-                              {entry.recipe.title}
+                              {entry.recipe?.title ?? "Deleted recipe"}
                             </Link>
 
                             {/* Remove */}
                             <button
                               onClick={() => removeEntry(entry.id)}
                               className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-red-400"
-                              aria-label={`Remove ${entry.recipe.title} from ${meal}`}
+                              aria-label={`Remove ${entry.recipe?.title ?? "entry"} from ${meal}`}
                             >
                               <TrashIcon className="h-4 w-4" aria-hidden="true" />
                             </button>

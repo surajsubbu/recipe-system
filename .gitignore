@@ -49,3 +49,14 @@ desktop.ini
 *.log
 celerybeat-schedule
 celerybeat.pid
+
+# Android APK signing — never commit (needed for every app update; keep a private backup)
+*.keystore
+*.jks
+signing-key-info.txt
+*.apk
+*.aab
+
+# Downloaded recipe images and database dumps (server data, not code)
+media/
+backups/

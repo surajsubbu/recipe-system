@@ -6,13 +6,13 @@ Permissions: all endpoints scoped to current_user.
 from typing import Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import PantryItem, ShoppingItem, ShoppingList, User
-from app.schemas import PantryItemCreate, PantryItemOut, PantryItemUpdate
+from app.schemas import PantryImportResult, PantryItemCreate, PantryItemOut, PantryItemUpdate
 
 router = APIRouter()
 
@@ -39,6 +39,25 @@ async def get_pantry(
     return grouped
 
 
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+
+def _merge_into(existing: PantryItem, quantity, unit, expires_on) -> bool:
+    """
+    Fold an incoming amount into an existing row. Quantities only add up when
+    the units agree; returns False when they don't (the row is left as is).
+    """
+    if quantity is not None:
+        if existing.quantity is None and existing.unit is None:
+            existing.quantity, existing.unit = quantity, unit
+        elif existing.unit == unit:
+            existing.quantity = (existing.quantity or 0) + quantity
+        else:
+            return False
+    if expires_on and (existing.expires_on is None or expires_on < existing.expires_on):
+        existing.expires_on = expires_on
+    return True
+
+
 # ─── POST /pantry/items ───────────────────────────────────────────────────────
 
 @router.post("/items", response_model=PantryItemOut, status_code=status.HTTP_201_CREATED)
@@ -47,19 +66,47 @@ async def add_pantry_item(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Add an item, or merge into the existing row if it's already in the pantry."""
     from app.agents.normalizer_agent import _keyword_categorize  # noqa: PLC0415
+    from app.services.ingredients import resolve, valid_category  # noqa: PLC0415
+    from app.utils.text import canonical_unit, parse_item_line  # noqa: PLC0415
 
-    name = data.normalized_name.strip().lower()
-    category = data.category
-    # If no category provided or it's "other", try keyword lookup
+    name, quantity, unit = data.normalized_name.strip().lower(), data.quantity, canonical_unit(data.unit)
+    if quantity is None and unit is None:
+        name, quantity, unit = parse_item_line(name)
+    name = name.strip().lower()
+    if not name:
+        raise HTTPException(status_code=422, detail="Item name is required")
+
+    # Canonical name ("jeera" → "cumin seeds") so pantry matching finds recipes;
+    # specific names stay specific ("feta" doesn't become "cheese")
+    info = resolve(name)
+    if info:
+        name = info.name
+    name = name[:500]
+    category = data.category and valid_category(data.category)
+    # If no category provided or it's "other", use the dictionary / keyword rules
     if not category or category == "other":
-        category = _keyword_categorize(name)
+        category = info.category if info else _keyword_categorize(name)
+
+    existing = (
+        await db.execute(
+            select(PantryItem).where(
+                PantryItem.owner_id == current_user.id,
+                PantryItem.normalized_name == name,
+            )
+        )
+    ).scalars().first()
+    if existing:
+        _merge_into(existing, quantity, unit, data.expires_on)
+        await db.flush()
+        return PantryItemOut.model_validate(existing)
 
     item = PantryItem(
         owner_id=current_user.id,
         normalized_name=name,
-        quantity=data.quantity,
-        unit=data.unit,
+        quantity=quantity,
+        unit=unit,
         category=category,
         expires_on=data.expires_on,
     )
@@ -77,6 +124,8 @@ async def update_pantry_item(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    from app.utils.text import canonical_unit  # noqa: PLC0415
+
     result = await db.execute(
         select(PantryItem).where(
             PantryItem.id == item_id,
@@ -87,10 +136,14 @@ async def update_pantry_item(
     if not item:
         raise HTTPException(status_code=404, detail="Pantry item not found")
 
-    for field in ("quantity", "unit", "category", "expires_on"):
+    # Fields the client sent explicitly — including null, which clears them
+    for field in data.model_fields_set:
         value = getattr(data, field)
-        if value is not None:
-            setattr(item, field, value)
+        if field == "unit":
+            value = canonical_unit(value)
+        if field == "category" and value is None:
+            continue    # category can't be blank
+        setattr(item, field, value)
 
     await db.flush()
     return PantryItemOut.model_validate(item)
@@ -123,30 +176,31 @@ async def clear_pantry(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    result = await db.execute(
-        select(PantryItem).where(PantryItem.owner_id == current_user.id)
-    )
-    for item in result.scalars().all():
-        await db.delete(item)
+    await db.execute(delete(PantryItem).where(PantryItem.owner_id == current_user.id))
 
 
 # ─── POST /pantry/import-shopping-list ───────────────────────────────────────
 
-@router.post("/import-shopping-list", response_model=List[PantryItemOut])
+@router.post("/import-shopping-list", response_model=PantryImportResult)
 async def import_from_shopping_list(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Bulk-import checked shopping list items into the pantry."""
-    # Get the user's current shopping list
+    """
+    Move checked shopping-list items into the pantry. Names are resolved to the
+    canonical ingredient so "Onions" lands on the existing "onion" row, and
+    imported items are removed from the list so a second click adds nothing.
+    """
+    from app.services.ingredients import resolve  # noqa: PLC0415
+
     sl_result = await db.execute(
         select(ShoppingList).where(ShoppingList.owner_id == current_user.id)
     )
-    shopping_list = sl_result.scalar_one_or_none()
+    shopping_list = sl_result.scalars().first()
+    empty = PantryImportResult(added=0, merged=0, skipped=0, items=[])
     if not shopping_list:
-        return []
+        return empty
 
-    # Get checked items
     items_result = await db.execute(
         select(ShoppingItem).where(
             ShoppingItem.list_id == shopping_list.id,
@@ -154,39 +208,51 @@ async def import_from_shopping_list(
         )
     )
     checked_items = items_result.scalars().all()
+    if not checked_items:
+        return empty
 
-    added: List[PantryItemOut] = []
+    pantry_rows = (
+        await db.execute(select(PantryItem).where(PantryItem.owner_id == current_user.id))
+    ).scalars().all()
+    by_name = {p.normalized_name: p for p in pantry_rows}
+
+    added = merged = skipped = 0
+    touched: dict[int, PantryItem] = {}
     for si in checked_items:
-        # Use normalized_name if available, fallback to name
         name = (si.name or "").strip().lower()
         if not name:
+            skipped += 1
             continue
+        info = resolve(name)
+        if info:
+            name = info.name
+        name = name[:500]
 
-        # Check if already in pantry
-        existing = await db.execute(
-            select(PantryItem).where(
-                PantryItem.owner_id == current_user.id,
-                PantryItem.normalized_name == name,
-            )
-        )
-        pantry_item = existing.scalar_one_or_none()
-        if pantry_item:
-            # Update quantity
-            if si.amount and pantry_item.quantity:
-                pantry_item.quantity = (pantry_item.quantity or 0) + si.amount
-            elif si.amount:
-                pantry_item.quantity = si.amount
+        row = by_name.get(name)
+        if row:
+            if _merge_into(row, si.amount, si.unit, None):
+                merged += 1
+            else:
+                skipped += 1        # different unit — leave the shopping item in place
+                continue
         else:
-            pantry_item = PantryItem(
+            row = PantryItem(
                 owner_id=current_user.id,
                 normalized_name=name,
                 quantity=si.amount,
                 unit=si.unit,
                 category=si.category,
             )
-            db.add(pantry_item)
+            db.add(row)
+            by_name[name] = row
+            added += 1
+        touched[id(row)] = row
+        await db.delete(si)
 
-        await db.flush()
-        added.append(PantryItemOut.model_validate(pantry_item))
-
-    return added
+    await db.flush()
+    return PantryImportResult(
+        added=added,
+        merged=merged,
+        skipped=skipped,
+        items=[PantryItemOut.model_validate(r) for r in touched.values()],
+    )

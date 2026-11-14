@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, Suspense } from "react";
+import { useEffect, useState, useCallback, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { recipesApi } from "@/lib/api";
@@ -30,8 +30,11 @@ function RecipesPageContent() {
   const [error, setError] = useState<string | null>(null);
 
   const debouncedSearch = useDebounce(search, 350);
+  // Only the newest request may update the list (filters can change mid-flight)
+  const requestSeq = useRef(0);
 
   const fetchRecipes = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
@@ -46,11 +49,11 @@ function RecipesPageContent() {
         },
         token
       );
-      setData(result);
+      if (seq === requestSeq.current) setData(result);
     } catch {
-      setError("Failed to load recipes.");
+      if (seq === requestSeq.current) setError("Failed to load recipes.");
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, [page, debouncedSearch, selectedTag, selectedCuisine]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -66,10 +69,15 @@ function RecipesPageContent() {
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Reset to page 1 when filters change
+  // Reset to page 1 when filters change (skipping the initial render)
+  const filtersKey = `${debouncedSearch}|${selectedTag}|${selectedCuisine}`;
+  const prevFilters = useRef(filtersKey);
   useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch, selectedTag, selectedCuisine]);
+    if (prevFilters.current !== filtersKey) {
+      prevFilters.current = filtersKey;
+      setPage(1);
+    }
+  }, [filtersKey]);
 
   useEffect(() => {
     fetchRecipes();
@@ -143,9 +151,11 @@ function RecipesPageContent() {
           <span className="mb-3 text-6xl" role="img" aria-label="empty">
             🍽️
           </span>
-          <p className="text-lg font-semibold text-foreground">No recipes yet</p>
+          <p className="text-lg font-semibold text-foreground">
+            {search || selectedTag || selectedCuisine ? "No matching recipes" : "No recipes yet"}
+          </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {search || selectedTag
+            {search || selectedTag || selectedCuisine
               ? "Try clearing the filters"
               : 'Tap "Add" to import your first recipe'}
           </p>

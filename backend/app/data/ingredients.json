@@ -1,0 +1,1477 @@
+{
+ "_comment": "Canonical ingredients → shopping category, icon, aliases. Keys and aliases are lower-case. Flags: egg/meat/fish/honey drive diet tags. \"parent\" names the family an entry is grouped under on the shopping list (feta → cheese); children inherit category, icon and flags. Aliases are true synonyms only — anything you would buy as a different product is its own entry with a parent.",
+ "ingredients": {
+  "onion": {
+   "category": "vegetables",
+   "icon": "🧅",
+   "aliases": [
+    "chopped onion",
+    "onions",
+    "pyaaz",
+    "pyaz",
+    "pyaz onion",
+    "red onion",
+    "small white onion",
+    "white onion",
+    "yellow onion"
+   ]
+  },
+  "shallot": {
+   "category": "vegetables",
+   "icon": "🧅",
+   "aliases": [
+    "pearl onion",
+    "sambar onion",
+    "shallots",
+    "small onions"
+   ]
+  },
+  "spring onion": {
+   "category": "vegetables",
+   "icon": "🌱",
+   "aliases": [
+    "green onion",
+    "green onions",
+    "scallion",
+    "scallions",
+    "spring onions"
+   ]
+  },
+  "tomato": {
+   "category": "vegetables",
+   "icon": "🍅",
+   "aliases": [
+    "plum tomato",
+    "roma tomato",
+    "tamatar",
+    "tomatoes",
+    "vine tomatoes"
+   ]
+  },
+  "cherry tomatoes": {
+   "parent": "tomato",
+   "aliases": [
+    "cherry tomato"
+   ]
+  },
+  "potato": {
+   "category": "vegetables",
+   "icon": "🥔",
+   "aliases": [
+    "aloo",
+    "potatoes"
+   ]
+  },
+  "baby potatoes": {
+   "parent": "potato"
+  },
+  "sweet potato": {
+   "category": "vegetables",
+   "icon": "🍠",
+   "aliases": [
+    "sweet potatoes"
+   ]
+  },
+  "carrot": {
+   "category": "vegetables",
+   "icon": "🥕",
+   "aliases": [
+    "carrots",
+    "gajar"
+   ]
+  },
+  "bell pepper": {
+   "category": "vegetables",
+   "icon": "🫑",
+   "aliases": [
+    "bell peppers",
+    "capsicum",
+    "green bell pepper",
+    "large red bell peppers",
+    "red bell pepper",
+    "shimla mirch",
+    "yellow bell pepper"
+   ]
+  },
+  "roasted bell pepper": {
+   "category": "vegetables",
+   "icon": "🫑",
+   "aliases": [
+    "jarred roasted peppers",
+    "roasted bell peppers",
+    "roasted red peppers"
+   ]
+  },
+  "cauliflower": {
+   "category": "vegetables",
+   "icon": "🥦",
+   "aliases": [
+    "gobi",
+    "phool gobi"
+   ]
+  },
+  "broccoli": {
+   "category": "vegetables",
+   "icon": "🥦"
+  },
+  "cabbage": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "patta gobi"
+   ]
+  },
+  "lettuce": {
+   "category": "vegetables",
+   "icon": "🥬"
+  },
+  "romaine lettuce": {
+   "parent": "lettuce",
+   "aliases": [
+    "romaine"
+   ]
+  },
+  "iceberg lettuce": {
+   "parent": "lettuce"
+  },
+  "spinach": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "baby spinach",
+    "palak"
+   ]
+  },
+  "cucumber": {
+   "category": "vegetables",
+   "icon": "🥒",
+   "aliases": [
+    "cucumbers",
+    "kheera"
+   ]
+  },
+  "zucchini": {
+   "category": "vegetables",
+   "icon": "🥒",
+   "aliases": [
+    "courgette"
+   ]
+  },
+  "eggplant": {
+   "category": "vegetables",
+   "icon": "🍆",
+   "aliases": [
+    "aubergine",
+    "baingan",
+    "brinjal"
+   ]
+  },
+  "green peas": {
+   "category": "vegetables",
+   "icon": "🫛",
+   "aliases": [
+    "frozen peas",
+    "matar",
+    "peas"
+   ]
+  },
+  "french beans": {
+   "category": "vegetables",
+   "icon": "🫛",
+   "aliases": [
+    "beans (french)",
+    "green beans"
+   ]
+  },
+  "butternut squash": {
+   "category": "vegetables",
+   "icon": "🎃",
+   "aliases": [
+    "kaddu",
+    "pumpkin",
+    "squash"
+   ]
+  },
+  "mushroom": {
+   "category": "vegetables",
+   "icon": "🍄",
+   "aliases": [
+    "mushrooms"
+   ]
+  },
+  "corn": {
+   "category": "vegetables",
+   "icon": "🌽",
+   "aliases": [
+    "corn kernels",
+    "sweet corn"
+   ]
+  },
+  "olive": {
+   "category": "vegetables",
+   "icon": "🫒",
+   "aliases": [
+    "olives"
+   ]
+  },
+  "black olives": {
+   "parent": "olive"
+  },
+  "green olives": {
+   "parent": "olive"
+  },
+  "okra": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "bhindi",
+    "lady finger"
+   ]
+  },
+  "bottle gourd": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "dudhi",
+    "lauki"
+   ]
+  },
+  "drumstick": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "drumsticks",
+    "moringa"
+   ]
+  },
+  "beetroot": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "beet",
+    "beets"
+   ]
+  },
+  "radish": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "mooli"
+   ]
+  },
+  "celery": {
+   "category": "vegetables",
+   "icon": "🥬"
+  },
+  "leek": {
+   "category": "vegetables",
+   "icon": "🥬",
+   "aliases": [
+    "leeks"
+   ]
+  },
+  "avocado": {
+   "category": "vegetables",
+   "icon": "🥑"
+  },
+  "curry leaves": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "curry leaf",
+    "kadi patta",
+    "karuveppilai"
+   ]
+  },
+  "coriander leaves": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "cilantro",
+    "coriander",
+    "coriander leaf",
+    "dhania",
+    "dhaniya",
+    "fresh coriander",
+    "hara dhania"
+   ]
+  },
+  "mint": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "fresh mint",
+    "mint leaves",
+    "pudina"
+   ]
+  },
+  "parsley": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "flat-leaf parsley",
+    "fresh parsley"
+   ]
+  },
+  "basil": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "basil leaves",
+    "fresh basil"
+   ]
+  },
+  "sage": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "fresh sage",
+    "sage leaves"
+   ]
+  },
+  "thyme": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "fresh thyme"
+   ]
+  },
+  "rosemary": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "fresh rosemary"
+   ]
+  },
+  "dill": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "fresh dill"
+   ]
+  },
+  "fresh herbs": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "herbs",
+    "mixed herbs"
+   ]
+  },
+  "oregano": {
+   "category": "herbs",
+   "icon": "🌿",
+   "aliases": [
+    "dried oregano"
+   ]
+  },
+  "ginger": {
+   "category": "herbs",
+   "icon": "🫚",
+   "aliases": [
+    "adrak",
+    "fresh ginger",
+    "ginger root"
+   ]
+  },
+  "garlic": {
+   "category": "herbs",
+   "icon": "🧄",
+   "aliases": [
+    "garlic bulb",
+    "garlic clove",
+    "garlic cloves",
+    "garlic slices",
+    "lahsun",
+    "minced garlic"
+   ]
+  },
+  "ginger garlic paste": {
+   "category": "herbs",
+   "icon": "🫚",
+   "aliases": [
+    "ginger, garlic and green chilli, pounded",
+    "ginger-garlic paste"
+   ]
+  },
+  "green chilli": {
+   "category": "herbs",
+   "icon": "🌶️",
+   "aliases": [
+    "green chili",
+    "green chilies",
+    "green chillies",
+    "hari mirch"
+   ]
+  },
+  "jalapeño": {
+   "parent": "green chilli",
+   "aliases": [
+    "jalapeno"
+   ]
+  },
+  "lemon": {
+   "category": "fruit",
+   "icon": "🍋",
+   "aliases": [
+    "lemons",
+    "nimbu"
+   ]
+  },
+  "lime": {
+   "parent": "lemon",
+   "aliases": [
+    "limes"
+   ]
+  },
+  "lemon juice": {
+   "category": "fruit",
+   "icon": "🍋"
+  },
+  "lime juice": {
+   "parent": "lemon juice"
+  },
+  "lemon zest": {
+   "category": "fruit",
+   "icon": "🍋"
+  },
+  "lime zest": {
+   "parent": "lemon zest"
+  },
+  "apple": {
+   "category": "fruit",
+   "icon": "🍎",
+   "aliases": [
+    "apples"
+   ]
+  },
+  "blueberries": {
+   "category": "fruit",
+   "icon": "🫐",
+   "aliases": [
+    "blueberry",
+    "fresh blueberries"
+   ]
+  },
+  "banana": {
+   "category": "fruit",
+   "icon": "🍌",
+   "aliases": [
+    "bananas"
+   ]
+  },
+  "mango": {
+   "category": "fruit",
+   "icon": "🥭",
+   "aliases": [
+    "mangoes",
+    "raw mango"
+   ]
+  },
+  "strawberries": {
+   "category": "fruit",
+   "icon": "🍓",
+   "aliases": [
+    "strawberry"
+   ]
+  },
+  "coconut": {
+   "category": "fruit",
+   "icon": "🥥",
+   "aliases": [
+    "fresh coconut",
+    "grated coconut"
+   ]
+  },
+  "egg": {
+   "category": "dairy",
+   "icon": "🥚",
+   "egg": true,
+   "aliases": [
+    "anda",
+    "boiled eggs",
+    "eggs",
+    "hard-boiled eggs",
+    "large eggs"
+   ]
+  },
+  "milk": {
+   "category": "dairy",
+   "icon": "🥛",
+   "aliases": [
+    "doodh",
+    "whole milk"
+   ]
+  },
+  "yogurt": {
+   "category": "dairy",
+   "icon": "🥛",
+   "aliases": [
+    "curd",
+    "curd (yogurt)",
+    "dahi",
+    "plain yogurt",
+    "yoghurt"
+   ]
+  },
+  "greek yogurt": {
+   "parent": "yogurt"
+  },
+  "paneer": {
+   "category": "dairy",
+   "icon": "🧀",
+   "aliases": [
+    "cottage cheese (paneer)"
+   ]
+  },
+  "cottage cheese": {
+   "category": "dairy",
+   "icon": "🧀",
+   "aliases": [
+    "low-fat cottage cheese"
+   ]
+  },
+  "ghee": {
+   "category": "dairy",
+   "icon": "🧈",
+   "aliases": [
+    "clarified butter"
+   ]
+  },
+  "butter": {
+   "category": "dairy",
+   "icon": "🧈",
+   "aliases": [
+    "makhan",
+    "salted butter",
+    "unsalted butter"
+   ]
+  },
+  "cream": {
+   "category": "dairy",
+   "icon": "🥛",
+   "aliases": [
+    "cooking cream",
+    "fresh cream",
+    "heavy cream",
+    "malai",
+    "whipping cream"
+   ]
+  },
+  "cheese": {
+   "category": "dairy",
+   "icon": "🧀",
+   "aliases": [
+    "grated cheese"
+   ]
+  },
+  "mozzarella": {
+   "category": "dairy",
+   "icon": "🧀",
+   "parent": "cheese",
+   "aliases": [
+    "mozzarella cheese"
+   ]
+  },
+  "cheddar": {
+   "parent": "cheese",
+   "aliases": [
+    "cheddar cheese"
+   ]
+  },
+  "parmesan": {
+   "parent": "cheese",
+   "aliases": [
+    "parmesan cheese",
+    "parmigiano reggiano"
+   ]
+  },
+  "feta": {
+   "parent": "cheese",
+   "aliases": [
+    "feta cheese"
+   ]
+  },
+  "khoya": {
+   "category": "dairy",
+   "icon": "🥛",
+   "aliases": [
+    "mawa",
+    "unsweetened khoya"
+   ]
+  },
+  "mayonnaise": {
+   "category": "dairy",
+   "icon": "🥫",
+   "egg": true,
+   "aliases": [
+    "low-fat mayo",
+    "mayo"
+   ]
+  },
+  "silken tofu": {
+   "category": "plant_based",
+   "icon": "🌱"
+  },
+  "tofu": {
+   "category": "plant_based",
+   "icon": "🌱",
+   "aliases": [
+    "extra firm tofu",
+    "firm tofu"
+   ]
+  },
+  "soy yogurt": {
+   "category": "plant_based",
+   "icon": "🌱",
+   "aliases": [
+    "plant yogurt",
+    "unsweetened soy yogurt",
+    "vegan yogurt"
+   ]
+  },
+  "coconut yogurt": {
+   "parent": "soy yogurt"
+  },
+  "vegan cream": {
+   "category": "plant_based",
+   "icon": "🌱",
+   "aliases": [
+    "oat cream",
+    "plant cream",
+    "soy cream"
+   ]
+  },
+  "plant milk": {
+   "category": "plant_based",
+   "icon": "🌱",
+   "aliases": [
+    "milk of choice",
+    "non-dairy milk"
+   ]
+  },
+  "oat milk": {
+   "parent": "plant milk"
+  },
+  "almond milk": {
+   "parent": "plant milk"
+  },
+  "soy milk": {
+   "parent": "plant milk"
+  },
+  "coconut milk": {
+   "category": "plant_based",
+   "icon": "🥥",
+   "aliases": [
+    "light coconut milk"
+   ]
+  },
+  "coconut cream": {
+   "parent": "coconut milk"
+  },
+  "nutritional yeast": {
+   "category": "plant_based",
+   "icon": "🌱",
+   "aliases": [
+    "nooch"
+   ]
+  },
+  "vegan maultaschen": {
+   "category": "plant_based",
+   "icon": "🥟"
+  },
+  "ham": {
+   "category": "meat_fish",
+   "icon": "🍖",
+   "meat": true
+  },
+  "chicken": {
+   "category": "meat_fish",
+   "icon": "🍗",
+   "meat": true
+  },
+  "chicken breast": {
+   "parent": "chicken",
+   "aliases": [
+    "chicken breasts"
+   ]
+  },
+  "chicken thighs": {
+   "parent": "chicken",
+   "aliases": [
+    "chicken thigh"
+   ]
+  },
+  "mutton": {
+   "category": "meat_fish",
+   "icon": "🥩",
+   "meat": true,
+   "aliases": [
+    "goat meat"
+   ]
+  },
+  "lamb": {
+   "parent": "mutton"
+  },
+  "fish": {
+   "category": "meat_fish",
+   "icon": "🐟",
+   "fish": true
+  },
+  "salmon": {
+   "parent": "fish"
+  },
+  "cod": {
+   "parent": "fish"
+  },
+  "tuna": {
+   "parent": "fish"
+  },
+  "prawns": {
+   "category": "meat_fish",
+   "icon": "🦐",
+   "fish": true,
+   "aliases": [
+    "prawn",
+    "shrimp"
+   ]
+  },
+  "toor dal": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "arhar dal",
+    "pigeon pea lentils",
+    "toovar dal",
+    "tur dal"
+   ]
+  },
+  "moong dal": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "mung dal",
+    "split moong dal",
+    "yellow moong dal"
+   ]
+  },
+  "urad dal": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "black gram dal",
+    "split urad dal",
+    "ulundu"
+   ]
+  },
+  "chana dal": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "bengal gram dal",
+    "split chickpeas"
+   ]
+  },
+  "masoor dal": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "red lentil",
+    "red lentils"
+   ]
+  },
+  "lentils": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "lentil"
+   ]
+  },
+  "brown lentils": {
+   "parent": "lentils"
+  },
+  "green lentils": {
+   "parent": "lentils"
+  },
+  "chickpeas": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "chana",
+    "chickpea",
+    "garbanzo beans",
+    "kabuli chana"
+   ]
+  },
+  "kidney beans": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "rajma",
+    "rajma beans",
+    "rajma beans (kidney beans), soaked overnight",
+    "red kidney beans"
+   ]
+  },
+  "black beans": {
+   "category": "legumes",
+   "icon": "🫘"
+  },
+  "rice": {
+   "category": "grains",
+   "icon": "🍚",
+   "aliases": [
+    "white rice"
+   ]
+  },
+  "basmati rice": {
+   "category": "grains",
+   "icon": "🍚",
+   "parent": "rice"
+  },
+  "ponni rice": {
+   "parent": "rice"
+  },
+  "sona masoori rice": {
+   "parent": "rice"
+  },
+  "short-grain rice": {
+   "category": "grains",
+   "icon": "🍚",
+   "aliases": [
+    "short grain rice"
+   ]
+  },
+  "risotto rice": {
+   "category": "grains",
+   "icon": "🍚",
+   "aliases": [
+    "arborio",
+    "arborio rice"
+   ]
+  },
+  "all-purpose flour": {
+   "category": "grains",
+   "icon": "🌾",
+   "aliases": [
+    "flour",
+    "maida",
+    "plain flour"
+   ]
+  },
+  "whole wheat flour": {
+   "category": "grains",
+   "icon": "🌾",
+   "aliases": [
+    "atta",
+    "wheat flour"
+   ]
+  },
+  "besan": {
+   "category": "grains",
+   "icon": "🌾",
+   "aliases": [
+    "besan (gram flour)",
+    "chickpea flour",
+    "gram flour"
+   ]
+  },
+  "semolina": {
+   "category": "grains",
+   "icon": "🌾",
+   "aliases": [
+    "rava",
+    "sooji",
+    "suji"
+   ]
+  },
+  "poha": {
+   "category": "grains",
+   "icon": "🌾",
+   "aliases": [
+    "flattened rice"
+   ]
+  },
+  "couscous": {
+   "category": "grains",
+   "icon": "🌾"
+  },
+  "oats": {
+   "category": "grains",
+   "icon": "🌾",
+   "aliases": [
+    "rolled oats"
+   ]
+  },
+  "pasta": {
+   "category": "grains",
+   "icon": "🍝"
+  },
+  "spaghetti": {
+   "category": "grains",
+   "icon": "🍝",
+   "parent": "pasta",
+   "aliases": [
+    "cooked spaghetti of choice"
+   ]
+  },
+  "penne": {
+   "parent": "pasta"
+  },
+  "fusilli": {
+   "parent": "pasta"
+  },
+  "rigatoni": {
+   "parent": "pasta",
+   "aliases": [
+    "dry rigatoni pasta"
+   ]
+  },
+  "tortilla wraps": {
+   "category": "grains",
+   "icon": "🫓",
+   "aliases": [
+    "tortilla",
+    "tortillas",
+    "wraps"
+   ]
+  },
+  "flatbread": {
+   "category": "grains",
+   "icon": "🫓",
+   "aliases": [
+    "flatbread or roti"
+   ]
+  },
+  "naan": {
+   "parent": "flatbread"
+  },
+  "chapati": {
+   "parent": "flatbread",
+   "aliases": [
+    "roti"
+   ]
+  },
+  "bread": {
+   "category": "grains",
+   "icon": "🍞",
+   "aliases": [
+    "bread slices",
+    "sandwich bread"
+   ]
+  },
+  "cumin seeds": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "cumin",
+    "cumin seeds (jeera)",
+    "jeera",
+    "whole cumin"
+   ]
+  },
+  "mustard seeds": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "kadugu",
+    "rai",
+    "sarson"
+   ]
+  },
+  "coriander seeds": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "dhania seeds",
+    "whole coriander"
+   ]
+  },
+  "fenugreek seeds": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "methi seeds",
+    "vendhayam"
+   ]
+  },
+  "fennel seeds": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "saunf"
+   ]
+  },
+  "black peppercorns": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "black pepper corn",
+    "peppercorns",
+    "whole black pepper"
+   ]
+  },
+  "cloves": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "clove",
+    "laung"
+   ]
+  },
+  "cinnamon": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "cinnamon stick",
+    "dalchini"
+   ]
+  },
+  "cardamom": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "cardamom pods",
+    "elaichi",
+    "green cardamom"
+   ]
+  },
+  "star anise": {
+   "category": "whole_spices",
+   "icon": "🌰"
+  },
+  "bay leaf": {
+   "category": "whole_spices",
+   "icon": "🍃",
+   "aliases": [
+    "bay leaves",
+    "tej patta"
+   ]
+  },
+  "dried red chilli": {
+   "category": "whole_spices",
+   "icon": "🌶️",
+   "aliases": [
+    "dried red chillies",
+    "dry red chilli",
+    "dry red chillies",
+    "red chili",
+    "red chilies",
+    "red chilli",
+    "red chillies",
+    "whole red chilli"
+   ]
+  },
+  "kasuri methi": {
+   "category": "whole_spices",
+   "icon": "🍃",
+   "aliases": [
+    "dried fenugreek leaves",
+    "kasuri methi (dried fenugreek leaves)"
+   ]
+  },
+  "marati moggu": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "kapok buds"
+   ]
+  },
+  "turmeric powder": {
+   "category": "ground_spices",
+   "icon": "🟡",
+   "aliases": [
+    "ground turmeric",
+    "haldi",
+    "turmeric",
+    "turmeric powder (haldi)"
+   ]
+  },
+  "chilli powder": {
+   "category": "ground_spices",
+   "icon": "🌶️",
+   "aliases": [
+    "cayenne",
+    "chili powder",
+    "lal mirch powder",
+    "red chili powder",
+    "red chilli powder"
+   ]
+  },
+  "kashmiri chilli powder": {
+   "category": "ground_spices",
+   "icon": "🌶️",
+   "aliases": [
+    "kashmiri chili powder",
+    "kashmiri mirch",
+    "kashmiri red chilli powder"
+   ]
+  },
+  "coriander powder": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "dhania powder",
+    "ground coriander"
+   ]
+  },
+  "cumin powder": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "ground cumin",
+    "jeera powder",
+    "roasted cumin powder"
+   ]
+  },
+  "cumin coriander powder": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "dhania jeera powder"
+   ]
+  },
+  "garam masala": {
+   "category": "ground_spices",
+   "icon": "🥄"
+  },
+  "curry powder": {
+   "category": "ground_spices",
+   "icon": "🥄"
+  },
+  "rasam powder": {
+   "category": "ground_spices",
+   "icon": "🥄"
+  },
+  "sambar powder": {
+   "category": "ground_spices",
+   "icon": "🥄"
+  },
+  "amchur powder": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "amchur",
+    "amchur powder (dry mango powder)",
+    "dry mango powder"
+   ]
+  },
+  "asafoetida": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "hing",
+    "perungayam"
+   ]
+  },
+  "black pepper": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "black pepper powder",
+    "ground black pepper",
+    "pepper"
+   ]
+  },
+  "paprika": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "sweet paprika"
+   ]
+  },
+  "smoked paprika": {
+   "parent": "paprika"
+  },
+  "chilli flakes": {
+   "category": "ground_spices",
+   "icon": "🌶️",
+   "aliases": [
+    "chili flakes",
+    "crushed red pepper",
+    "red pepper flakes"
+   ]
+  },
+  "mixed spices": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "spices"
+   ]
+  },
+  "cashews": {
+   "category": "nuts",
+   "icon": "🥜",
+   "aliases": [
+    "cashew",
+    "cashew nuts",
+    "kaju"
+   ]
+  },
+  "walnuts": {
+   "category": "nuts",
+   "icon": "🥜",
+   "aliases": [
+    "walnut"
+   ]
+  },
+  "almonds": {
+   "category": "nuts",
+   "icon": "🥜",
+   "aliases": [
+    "almond",
+    "badam"
+   ]
+  },
+  "peanuts": {
+   "category": "nuts",
+   "icon": "🥜",
+   "aliases": [
+    "groundnuts",
+    "peanut"
+   ]
+  },
+  "pine nuts": {
+   "category": "nuts",
+   "icon": "🥜"
+  },
+  "dried coconut": {
+   "category": "nuts",
+   "icon": "🥥",
+   "aliases": [
+    "desiccated coconut",
+    "dry coconut",
+    "kopra"
+   ]
+  },
+  "nut butter": {
+   "category": "nuts",
+   "icon": "🥜"
+  },
+  "peanut butter": {
+   "parent": "nut butter"
+  },
+  "almond butter": {
+   "parent": "nut butter"
+  },
+  "raisins": {
+   "category": "nuts",
+   "icon": "🍇",
+   "aliases": [
+    "kishmish"
+   ]
+  },
+  "tamarind": {
+   "category": "condiments",
+   "icon": "🫙",
+   "aliases": [
+    "imli",
+    "tamarind paste",
+    "tamarind pulp"
+   ]
+  },
+  "jaggery": {
+   "category": "condiments",
+   "icon": "🟫",
+   "aliases": [
+    "gur",
+    "vellam"
+   ]
+  },
+  "maple syrup": {
+   "category": "condiments",
+   "icon": "🍁"
+  },
+  "honey": {
+   "category": "condiments",
+   "icon": "🍯",
+   "honey": true
+  },
+  "tomato puree": {
+   "category": "condiments",
+   "icon": "🥫",
+   "aliases": [
+    "passata"
+   ]
+  },
+  "tomato paste": {
+   "parent": "tomato puree"
+  },
+  "canned tomatoes": {
+   "parent": "tomato puree",
+   "aliases": [
+    "crushed tomatoes"
+   ]
+  },
+  "soy sauce": {
+   "category": "condiments",
+   "icon": "🥢",
+   "aliases": [
+    "light soy sauce"
+   ]
+  },
+  "sriracha": {
+   "category": "condiments",
+   "icon": "🌶️",
+   "aliases": [
+    "hot sauce"
+   ]
+  },
+  "harissa paste": {
+   "category": "condiments",
+   "icon": "🌶️",
+   "aliases": [
+    "harissa"
+   ]
+  },
+  "white miso paste": {
+   "category": "condiments",
+   "icon": "🫙",
+   "aliases": [
+    "miso",
+    "white miso"
+   ]
+  },
+  "mustard": {
+   "category": "condiments",
+   "icon": "🫙",
+   "aliases": [
+    "yellow mustard"
+   ]
+  },
+  "dijon mustard": {
+   "parent": "mustard"
+  },
+  "apple cider vinegar": {
+   "category": "condiments",
+   "icon": "🍶",
+   "aliases": [
+    "vinegar",
+    "white vinegar"
+   ]
+  },
+  "white wine": {
+   "category": "condiments",
+   "icon": "🍷",
+   "aliases": [
+    "dry white wine",
+    "vegan white wine"
+   ]
+  },
+  "vegetable stock": {
+   "category": "condiments",
+   "icon": "🍲",
+   "aliases": [
+    "stock",
+    "vegetable broth",
+    "veggie stock"
+   ]
+  },
+  "chicken stock": {
+   "category": "condiments",
+   "icon": "🍲",
+   "meat": true,
+   "aliases": [
+    "chicken broth"
+   ]
+  },
+  "instant coffee powder": {
+   "category": "condiments",
+   "icon": "☕",
+   "aliases": [
+    "coffee powder",
+    "instant coffee"
+   ]
+  },
+  "vanilla extract": {
+   "category": "condiments",
+   "icon": "🫙",
+   "aliases": [
+    "vanilla"
+   ]
+  },
+  "baking powder": {
+   "category": "condiments",
+   "icon": "🫙"
+  },
+  "baking soda": {
+   "category": "condiments",
+   "icon": "🫙",
+   "aliases": [
+    "soda bicarbonate"
+   ]
+  },
+  "frozen spinach": {
+   "category": "frozen",
+   "icon": "🧊"
+  },
+  "frozen mixed vegetables": {
+   "category": "frozen",
+   "icon": "🧊",
+   "aliases": [
+    "frozen vegetables"
+   ]
+  },
+  "salt": {
+   "category": "basics",
+   "icon": "🧂",
+   "aliases": [
+    "kosher salt",
+    "salt to taste",
+    "sea salt",
+    "table salt"
+   ]
+  },
+  "water": {
+   "category": "basics",
+   "icon": "💧",
+   "aliases": [
+    "boiling water",
+    "cold water",
+    "hot water",
+    "warm water"
+   ]
+  },
+  "oil": {
+   "category": "basics",
+   "icon": "🫗",
+   "aliases": [
+    "canola oil",
+    "cooking oil",
+    "neutral oil",
+    "vegetable oil"
+   ]
+  },
+  "olive oil": {
+   "category": "basics",
+   "icon": "🫒",
+   "parent": "oil",
+   "aliases": [
+    "extra virgin olive oil"
+   ]
+  },
+  "sesame oil": {
+   "parent": "oil",
+   "aliases": [
+    "gingelly oil"
+   ]
+  },
+  "coconut oil": {
+   "parent": "oil"
+  },
+  "sunflower oil": {
+   "parent": "oil"
+  },
+  "sugar": {
+   "category": "basics",
+   "icon": "🍬",
+   "aliases": [
+    "caster sugar",
+    "white sugar"
+   ]
+  },
+  "brown sugar": {
+   "parent": "sugar"
+  }
+ }
+}
