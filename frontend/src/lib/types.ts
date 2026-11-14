@@ -300,12 +300,28 @@ export interface PantryImportResult {
   items: PantryItem[];
 }
 
+export interface BarcodeLookup {
+  barcode: string;
+  found: boolean;
+  source: "remembered" | "openfoodfacts" | "none";
+  name: string | null;
+  brand: string | null;
+  quantity: number | null;
+  unit: string | null;
+  category: string | null;
+  shelf_life_days: number | null;
+  /** YYYY-MM-DD — an estimate, meant to be edited */
+  suggested_expiry: string | null;
+}
+
 export interface PantryItemCreate {
   normalized_name: string;
   quantity?: number | null;
   unit?: string | null;
   category?: string | null;
   expires_on?: string | null;
+  /** Set when the item came from a scan, so the name is remembered */
+  barcode?: string | null;
 }
 
 export type PantryGrouped = Record<string, PantryItem[]>;

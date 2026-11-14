@@ -5,7 +5,7 @@ All ORM models are mapped with model_config = {"from_attributes": True}.
 from datetime import date, datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, computed_field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.models import MealType, UserRole
 
@@ -319,6 +319,8 @@ class PantryItemCreate(BaseModel):
     unit: Optional[str] = None
     category: Optional[str] = None
     expires_on: Optional[date] = None
+    # Set when the item came from a scan; the confirmed name is remembered for next time
+    barcode: Optional[str] = Field(None, pattern=r"^\d{6,14}$")
 
 
 class PantryItemUpdate(BaseModel):
@@ -351,6 +353,19 @@ class PantryItemOut(BaseModel):
     def icon(self) -> str:
         from app.services.ingredients import icon_for  # noqa: PLC0415
         return icon_for(self.normalized_name, self.category, self.parent_name)
+
+
+class BarcodeLookup(BaseModel):
+    barcode: str
+    found: bool
+    source: str                       # "remembered" | "openfoodfacts" | "none"
+    name: Optional[str] = None
+    brand: Optional[str] = None
+    quantity: Optional[float] = None  # pack size
+    unit: Optional[str] = None
+    category: Optional[str] = None
+    shelf_life_days: Optional[int] = None
+    suggested_expiry: Optional[date] = None
 
 
 class PantryImportResult(BaseModel):

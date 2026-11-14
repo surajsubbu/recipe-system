@@ -249,6 +249,25 @@ class PantryItem(Base):
     owner: Optional["User"] = relationship("User")
 
 
+class BarcodeProduct(Base):
+    """A product barcode the user has confirmed once, so the next scan is instant."""
+
+    __tablename__ = "barcode_products"
+
+    id         = Column(Integer, primary_key=True, index=True)
+    owner_id   = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    barcode    = Column(String(32), nullable=False)
+    name       = Column(String(500), nullable=False)
+    quantity   = Column(Float, nullable=True)     # pack size, e.g. 500 (g)
+    unit       = Column(String(100), nullable=True)
+    category   = Column(String(100), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("owner_id", "barcode", name="uq_barcode_owner_code"),
+    )
+
+
 class CollectionRecipe(Base):
     """Association between collections and recipes with timestamps."""
 

@@ -31,6 +31,7 @@ import type {
   CollectionCreate,
   CollectionUpdate,
   PaginatedCollections,
+  BarcodeLookup,
   PantryItem,
   PantryImportResult,
   PantryItemCreate,
@@ -379,6 +380,9 @@ export const pantryApi = {
     apiFetch<void>("/pantry/clear", token, {
       method: "DELETE",
     }),
+
+  lookupBarcode: (code: string, token: string | null): Promise<BarcodeLookup> =>
+    apiFetch<BarcodeLookup>(`/pantry/barcode/${encodeURIComponent(code)}`, token),
 
   importFromShoppingList: (
     token: string | null

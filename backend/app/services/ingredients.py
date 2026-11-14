@@ -16,6 +16,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 _DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "ingredients.json"
+_SHELF_LIFE_FILE = Path(__file__).resolve().parent.parent / "data" / "shelf_life.json"
 
 # Shopping-trip order. The frontend mirrors slugs, labels and colours (lib/utils.ts).
 CATEGORIES: dict[str, dict] = {
@@ -194,6 +195,36 @@ def icon_for(normalized_name: Optional[str], category: Optional[str], parent: Op
 def valid_category(category: Optional[str]) -> str:
     c = (category or "").strip().lower().replace(" ", "_").replace("&", "and")
     return c if c in CATEGORIES else "other"
+
+
+# ─── Shelf life ───────────────────────────────────────────────────────────────
+
+@lru_cache(maxsize=1)
+def _shelf_life() -> dict:
+    return json.loads(_SHELF_LIFE_FILE.read_text(encoding="utf-8"))
+
+
+def estimate_shelf_life(
+    name: Optional[str],
+    category: Optional[str],
+    tags: tuple[str, ...] = (),
+) -> Optional[int]:
+    """
+    Rough days a product keeps after you buy it, or None when we have no idea.
+    Only a suggestion for the pantry's expiry field. Order: product tags
+    ("canned", "frozen"), then the ingredient or its family, then its category.
+    """
+    data = _shelf_life()
+    for key, days in data["tag_days"].items():
+        if any(key in t.lower() for t in tags):
+            return days
+    n = (name or "").lower().strip()
+    if n:
+        info = resolve(n)
+        for candidate in (n, info.name if info else None, info.parent if info else None):
+            if candidate and candidate in data["name_days"]:
+                return data["name_days"][candidate]
+    return data["category_days"].get(category or "")
 
 
 # ─── Diet tags ────────────────────────────────────────────────────────────────

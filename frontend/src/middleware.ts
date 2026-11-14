@@ -22,6 +22,8 @@ const isPublicRoute = createRouteMatcher([
   "/manifest.json",
   "/sw.js",
   "/workbox-(.*)",
+  // Barcode decoder (WebAssembly), loaded by the pantry scanner
+  "/zxing_reader.wasm",
   // Android app verification (assetlinks.json for the APK/TWA wrapper)
   "/.well-known/(.*)",
 ]);

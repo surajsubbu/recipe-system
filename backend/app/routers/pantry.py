@@ -3,16 +3,17 @@
 
 Permissions: all endpoints scoped to current_user.
 """
+from datetime import date, timedelta
 from typing import Dict, List
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Path, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.database import get_db
-from app.models import PantryItem, ShoppingItem, ShoppingList, User
-from app.schemas import PantryImportResult, PantryItemCreate, PantryItemOut, PantryItemUpdate
+from app.models import BarcodeProduct, PantryItem, ShoppingItem, ShoppingList, User
+from app.schemas import BarcodeLookup, PantryImportResult, PantryItemCreate, PantryItemOut, PantryItemUpdate
 
 router = APIRouter()
 
@@ -58,6 +59,80 @@ def _merge_into(existing: PantryItem, quantity, unit, expires_on) -> bool:
     return True
 
 
+async def _remember_barcode(db, owner_id, barcode, name, quantity, unit, category) -> None:
+    """Keep the name/pack size the user confirmed, so scanning it again is instant."""
+    row = (
+        await db.execute(
+            select(BarcodeProduct).where(
+                BarcodeProduct.owner_id == owner_id,
+                BarcodeProduct.barcode == barcode,
+            )
+        )
+    ).scalars().first()
+    if row:
+        row.name, row.quantity, row.unit, row.category = name, quantity, unit, category
+    else:
+        db.add(BarcodeProduct(
+            owner_id=owner_id, barcode=barcode, name=name,
+            quantity=quantity, unit=unit, category=category,
+        ))
+
+
+# ─── GET /pantry/barcode/{code} ───────────────────────────────────────────────
+
+@router.get("/barcode/{code}", response_model=BarcodeLookup)
+async def lookup_barcode(
+    code: str = Path(..., pattern=r"^\d{6,14}$"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Details for a scanned barcode: the user's own remembered entry first, then
+    Open Food Facts. Always answers 200 — `found: false` means the user types
+    the name. The expiry is only an estimate for the user to confirm or edit.
+    """
+    from app.agents.normalizer_agent import _keyword_categorize  # noqa: PLC0415
+    from app.services.barcode import lookup_off, parse_pack_size, pick_name  # noqa: PLC0415
+    from app.services.ingredients import estimate_shelf_life, valid_category  # noqa: PLC0415
+
+    def with_shelf_life(out: dict, tags: tuple[str, ...] = ()) -> BarcodeLookup:
+        days = estimate_shelf_life(out.get("name"), out.get("category"), tags)
+        out["shelf_life_days"] = days
+        out["suggested_expiry"] = date.today() + timedelta(days=days) if days else None
+        return BarcodeLookup(barcode=code, **out)
+
+    remembered = (
+        await db.execute(
+            select(BarcodeProduct).where(
+                BarcodeProduct.owner_id == current_user.id,
+                BarcodeProduct.barcode == code,
+            )
+        )
+    ).scalars().first()
+    if remembered:
+        return with_shelf_life({
+            "found": True, "source": "remembered", "name": remembered.name,
+            "quantity": remembered.quantity, "unit": remembered.unit,
+            "category": remembered.category,
+        })
+
+    product = await lookup_off(code)
+    if not product:
+        return BarcodeLookup(barcode=code, found=False, source="none")
+
+    name, category = pick_name(product)
+    category = valid_category(category) if category else _keyword_categorize(name)
+    quantity, unit = parse_pack_size(product.get("quantity"))
+    brand = (product.get("brands") or "").split(",")[0].strip() or None
+    return with_shelf_life(
+        {
+            "found": True, "source": "openfoodfacts", "name": name, "brand": brand,
+            "quantity": quantity, "unit": unit, "category": category,
+        },
+        tuple(product.get("categories_tags") or ()),
+    )
+
+
 # ─── POST /pantry/items ───────────────────────────────────────────────────────
 
 @router.post("/items", response_model=PantryItemOut, status_code=status.HTTP_201_CREATED)
@@ -88,6 +163,9 @@ async def add_pantry_item(
     # If no category provided or it's "other", use the dictionary / keyword rules
     if not category or category == "other":
         category = info.category if info else _keyword_categorize(name)
+
+    if data.barcode:
+        await _remember_barcode(db, current_user.id, data.barcode, name, quantity, unit, category)
 
     existing = (
         await db.execute(
