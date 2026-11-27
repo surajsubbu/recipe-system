@@ -35,6 +35,11 @@ BALANCED_MODEL: str = os.getenv(
 )
 # Reads receipt photos; must accept image input (the balanced Gemini model does)
 VISION_MODEL: str = os.getenv("OPENROUTER_VISION_MODEL", BALANCED_MODEL)
+# Receipt photos can show loyalty-card numbers and the like, so by default OpenRouter is asked
+# to route them only to providers that don't collect user data. "allow" lifts that restriction.
+VISION_DATA_COLLECTION: str = (
+    "allow" if os.getenv("OPENROUTER_VISION_DATA_COLLECTION", "deny").strip().lower() == "allow" else "deny"
+)
 
 # ─── Client factory ───────────────────────────────────────────────────────────
 
@@ -60,6 +65,7 @@ def chat_complete(
     max_tokens: int = 4096,
     json_mode: bool = False,
     timeout: Optional[float] = None,
+    provider: Optional[dict] = None,
 ) -> str:
     """
     Synchronous chat completion via OpenRouter.
@@ -71,6 +77,7 @@ def chat_complete(
         max_tokens:  Maximum tokens in the completion
         json_mode:   Force JSON object output (not all models support this)
         timeout:     Seconds before giving up (default: the SDK's, which is long)
+        provider:    OpenRouter routing preferences, e.g. {"data_collection": "deny"}
 
     Returns:
         The assistant message content as a plain string.
@@ -91,6 +98,8 @@ def chat_complete(
         kwargs["response_format"] = {"type": "json_object"}
     if timeout is not None:
         kwargs["timeout"] = timeout
+    if provider:
+        kwargs["extra_body"] = {"provider": provider}   # OpenRouter-specific, not part of the OpenAI schema
 
     logger.debug("OpenRouter request model=%s messages=%d", model, len(messages))
 
@@ -101,8 +110,8 @@ def chat_complete(
     tokens = response.usage.total_tokens if response.usage else "?"
     finish = choice.finish_reason
     logger.info(
-        "OpenRouter response model=%s tokens=%s finish_reason=%s content_len=%s",
-        response.model, tokens, finish, len(content) if content else 0,
+        "OpenRouter response model=%s served_by=%s tokens=%s finish_reason=%s content_len=%s",
+        response.model, getattr(response, "provider", None), tokens, finish, len(content) if content else 0,
     )
 
     if finish == "length":

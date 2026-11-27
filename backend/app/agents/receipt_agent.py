@@ -19,7 +19,7 @@ from datetime import date, timedelta
 from typing import Optional
 
 from app.agents.extractor_agent import _extract_json
-from app.agents.openrouter import VISION_MODEL, chat_complete
+from app.agents.openrouter import VISION_DATA_COLLECTION, VISION_MODEL, chat_complete
 from app.services.barcode import parse_pack_size
 from app.utils.text import canonical_unit
 
@@ -228,9 +228,23 @@ def read_receipt(images: list[tuple[bytes, str]], today: Optional[date] = None) 
             max_tokens=4096,
             json_mode=True,
             timeout=_TIMEOUT_SECONDS,
+            provider={"data_collection": VISION_DATA_COLLECTION},
         )
     except Exception as exc:  # network, quota, model refused images, timeout …
         logger.warning("Receipt vision call failed: %s: %s", type(exc).__name__, exc)
+        if getattr(exc, "status_code", None) == 404:
+            # OpenRouter has no provider for this model that satisfies the privacy preference (or the
+            # model id is gone). Fail closed instead of quietly sending the photo somewhere else.
+            logger.warning(
+                "No OpenRouter provider matches model=%s with data_collection=%s; change "
+                "OPENROUTER_VISION_MODEL, or set OPENROUTER_VISION_DATA_COLLECTION=allow to lift the restriction",
+                VISION_MODEL, VISION_DATA_COLLECTION,
+            )
+            raise ReceiptError(
+                "The receipt reader isn't available with the current privacy settings. "
+                "Ask the server admin to check the receipt model settings.",
+                retryable=True,
+            ) from exc
         raise ReceiptError(
             "The receipt reader is unavailable right now. Please try again in a moment.", retryable=True
         ) from exc
