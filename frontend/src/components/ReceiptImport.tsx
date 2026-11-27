@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import { CameraIcon, CheckIcon, PhotoIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { CameraIcon, CheckIcon, EyeSlashIcon, LockClosedIcon, PhotoIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { pantryApi } from "@/lib/api";
 import { amountText } from "@/lib/grouping";
-import { downscaleImage } from "@/lib/image";
+import { coverBands, downscaleImage, type CoverBand } from "@/lib/image";
 import type {
   PantryBulkResult,
   PantryItem,
@@ -15,6 +15,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { IngredientIcon } from "@/components/IngredientIcon";
+import { ReceiptCoverEditor } from "@/components/ReceiptCoverEditor";
 
 const MAX_PHOTOS = 3;
 const READ_TIMEOUT_MS = 100_000; // the server gives up at ~75 s; this only covers a dead connection
@@ -28,7 +29,12 @@ type Stage = "capture" | "reading" | "review" | "done";
 
 interface Photo {
   id: number;
+  /** The downscaled photo as taken, kept so the cover can be edited again */
+  source: File;
+  bands: CoverBand[];
+  /** What is uploaded: `source` with the bands blacked out */
   file: File;
+  /** Preview of `file` */
   url: string;
 }
 
@@ -95,6 +101,8 @@ export function ReceiptImport({
   const [stage, setStage] = useState<Stage>("capture");
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [preparing, setPreparing] = useState(false);
+  /** Photos waiting in the cover editor; the first one is open */
+  const [queue, setQueue] = useState<Photo[]>([]);
   const [parsed, setParsed] = useState<ReceiptParse | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [result, setResult] = useState<PantryBulkResult | null>(null);
@@ -127,21 +135,26 @@ export function ReceiptImport({
     setError(null);
     setPreparing(true);
     try {
+      const added: Photo[] = [];
       for (const file of files) {
         try {
           const small = await downscaleImage(file);
-          const photo = { id: nextId.current++, file: small, url: URL.createObjectURL(small) };
+          const photo: Photo = { id: nextId.current++, source: small, bands: [], file: small, url: URL.createObjectURL(small) };
           setPhotos((prev) => [...prev, photo]);
+          added.push(photo);
         } catch {
           setError("Couldn't open one of those photos. Try a regular JPEG or PNG photo instead.");
         }
       }
+      // every new photo goes through the cover editor before it can be sent
+      if (added.length > 0) setQueue((q) => [...q, ...added]);
     } finally {
       setPreparing(false);
     }
   }
 
   function removePhoto(id: number) {
+    setQueue((q) => q.filter((p) => p.id !== id));
     setPhotos((prev) => {
       const gone = prev.find((p) => p.id === id);
       if (gone) URL.revokeObjectURL(gone.url);
@@ -149,8 +162,28 @@ export function ReceiptImport({
     });
   }
 
+  /** Black the bands out of the photo; the editor stays busy until this has finished */
+  async function applyCover(photo: Photo, bands: CoverBand[]) {
+    try {
+      const file = await coverBands(photo.source, bands); // the source itself when there are no bands
+      const url = URL.createObjectURL(file);
+      setPhotos((prev) =>
+        prev.map((p) => {
+          if (p.id !== photo.id) return p;
+          URL.revokeObjectURL(p.url);
+          return { ...p, bands, file, url };
+        })
+      );
+    } catch {
+      // never send a photo whose cover could not be applied
+      removePhoto(photo.id);
+      setError("Couldn't cover that photo, so it was removed. Please add it again.");
+    }
+    setQueue((q) => q.slice(1));
+  }
+
   async function read() {
-    if (photos.length === 0 || stage === "reading") return;
+    if (photos.length === 0 || preparing || queue.length > 0 || stage === "reading") return;
     setStage("reading");
     setError(null);
     const controller = new AbortController();
@@ -252,6 +285,18 @@ export function ReceiptImport({
         )}
       </div>
 
+      {queue[0] && (
+        <ReceiptCoverEditor
+          key={queue[0].id}
+          source={queue[0].source}
+          initial={queue[0].bands}
+          index={photos.findIndex((p) => p.id === queue[0].id) + 1}
+          total={photos.length}
+          onDone={(bands) => applyCover(queue[0], bands)}
+          onSkip={() => setQueue((q) => q.slice(1))}
+        />
+      )}
+
       {/* ── capture ── */}
       {stage === "capture" && (
         <div className="flex-1 overflow-y-auto px-4 pb-8 pt-4">
@@ -259,6 +304,25 @@ export function ReceiptImport({
             Lay the receipt flat in good light and fit its full width in the frame. For a long receipt, take up to{" "}
             {MAX_PHOTOS} photos from top to bottom.
           </p>
+
+          <aside className="mt-4 flex gap-3 rounded-xl border border-dashed border-border bg-card p-3">
+            <LockClosedIcon className="mt-0.5 h-5 w-5 flex-shrink-0 text-primary" aria-hidden="true" />
+            <div className="space-y-1.5 text-xs text-muted-foreground">
+              <p className="text-sm font-semibold text-foreground">Keep card details out of the photo</p>
+              <p>
+                After each photo you can{" "}
+                <strong className="font-semibold text-foreground">black out the card-payment part</strong> (card and
+                loyalty-card numbers) with your finger. It is covered on your phone, before anything is sent. The food
+                lines are at the top.
+              </p>
+              <p>
+                The rest of the photo goes to an AI service (OpenRouter) to be read, so anything still visible on it is
+                seen there. OpenRouter is asked to use only providers that don&apos;t collect data. This server
+                doesn&apos;t keep the photo. Delete the original from your phone&apos;s gallery afterwards: the camera
+                app keeps an uncovered copy.
+              </p>
+            </div>
+          </aside>
 
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button
@@ -318,6 +382,14 @@ export function ReceiptImport({
                   >
                     <XMarkIcon className="h-4 w-4" aria-hidden="true" />
                   </button>
+                  <button
+                    onClick={() => setQueue([p])}
+                    disabled={preparing}
+                    className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-1 rounded-md bg-card/90 py-1 text-[10px] font-medium text-foreground shadow disabled:opacity-40"
+                  >
+                    <EyeSlashIcon className="h-3 w-3" aria-hidden="true" />
+                    {p.bands.length > 0 ? `${p.bands.length} covered` : "Cover"}
+                  </button>
                 </li>
               ))}
               {preparing && (
@@ -334,14 +406,13 @@ export function ReceiptImport({
 
           <button
             onClick={() => void read()}
-            disabled={photos.length === 0 || preparing}
+            disabled={photos.length === 0 || preparing || queue.length > 0}
             className="mt-6 w-full rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-40"
           >
             Read receipt
           </button>
 
           <p className="mt-4 text-xs text-muted-foreground">
-            The photo is sent to an AI model to read it and isn&apos;t stored. Card and loyalty numbers are ignored.
             You review everything before it goes into the pantry.
           </p>
         </div>
