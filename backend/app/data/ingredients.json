@@ -1472,6 +1472,102 @@
   },
   "brown sugar": {
    "parent": "sugar"
+  },
+  "ketchup": {
+   "category": "condiments",
+   "icon": "🍅",
+   "aliases": [
+    "tomato ketchup",
+    "catsup"
+   ]
+  },
+  "jam": {
+   "category": "condiments",
+   "icon": "🍓",
+   "aliases": [
+    "fruit jam",
+    "fruit preserve"
+   ]
+  },
+  "hazelnut spread": {
+   "category": "condiments",
+   "icon": "🌰",
+   "aliases": [
+    "chocolate hazelnut spread"
+   ]
+  },
+  "chocolate": {
+   "category": "condiments",
+   "icon": "🍫",
+   "aliases": [
+    "dark chocolate",
+    "milk chocolate",
+    "chocolate bar"
+   ]
+  },
+  "pickle": {
+   "category": "condiments",
+   "icon": "🥒",
+   "aliases": [
+    "pickles",
+    "achar"
+   ]
+  },
+  "chutney": {
+   "category": "condiments",
+   "icon": "🫙"
+  },
+  "noodles": {
+   "category": "grains",
+   "icon": "🍜",
+   "aliases": [
+    "instant noodles"
+   ]
+  },
+  "biscuits": {
+   "category": "grains",
+   "icon": "🍪",
+   "aliases": [
+    "cookies"
+   ]
+  },
+  "cornflakes": {
+   "category": "grains",
+   "icon": "🥣",
+   "aliases": [
+    "corn flakes",
+    "breakfast cereal"
+   ]
+  },
+  "baked beans": {
+   "category": "legumes",
+   "icon": "🫘"
+  },
+  "tea": {
+   "category": "other",
+   "icon": "🍵",
+   "aliases": [
+    "tea bags",
+    "tea leaves",
+    "black tea",
+    "green tea"
+   ]
+  },
+  "coffee": {
+   "category": "other",
+   "icon": "☕",
+   "aliases": [
+    "ground coffee",
+    "coffee beans",
+    "filter coffee"
+   ]
+  },
+  "juice": {
+   "category": "other",
+   "icon": "🧃",
+   "aliases": [
+    "fruit juice"
+   ]
   }
  }
 }

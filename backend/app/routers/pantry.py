@@ -4,7 +4,7 @@
 Permissions: all endpoints scoped to current_user.
 """
 from datetime import date, timedelta
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status
 from sqlalchemy import delete, select
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user
 from app.database import get_db
 from app.models import BarcodeProduct, PantryItem, ShoppingItem, ShoppingList, User
-from app.schemas import BarcodeLookup, PantryImportResult, PantryItemCreate, PantryItemOut, PantryItemUpdate
+from app.schemas import BarcodeLookup, PantryImportResult, ShoppingMatch, PantryItemCreate, PantryItemOut, PantryItemUpdate
 
 router = APIRouter()
 
@@ -42,6 +42,18 @@ async def get_pantry(
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
+MAX_PRODUCTS = 5
+
+
+def _add_product(item: PantryItem, label: Optional[str]) -> None:
+    """Remember the product names behind a pantry row ("Heinz Tomato Ketchup"), without repeats."""
+    if not label:
+        return
+    names = list(item.products or [])
+    if label.lower() not in (n.lower() for n in names):
+        names.append(label)
+    item.products = names[-MAX_PRODUCTS:]      # new list, so the JSON change is saved
+
 def _merge_into(existing: PantryItem, quantity, unit, expires_on) -> bool:
     """
     Fold an incoming amount into an existing row. Quantities only add up when
@@ -59,7 +71,7 @@ def _merge_into(existing: PantryItem, quantity, unit, expires_on) -> bool:
     return True
 
 
-async def _remember_barcode(db, owner_id, barcode, name, quantity, unit, category) -> None:
+async def _remember_barcode(db, owner_id, barcode, name, product_name, quantity, unit, category) -> None:
     """Keep the name/pack size the user confirmed, so scanning it again is instant."""
     row = (
         await db.execute(
@@ -71,11 +83,30 @@ async def _remember_barcode(db, owner_id, barcode, name, quantity, unit, categor
     ).scalars().first()
     if row:
         row.name, row.quantity, row.unit, row.category = name, quantity, unit, category
+        if product_name:
+            row.product_name = product_name
     else:
         db.add(BarcodeProduct(
-            owner_id=owner_id, barcode=barcode, name=name,
+            owner_id=owner_id, barcode=barcode, name=name, product_name=product_name,
             quantity=quantity, unit=unit, category=category,
         ))
+
+
+async def _tick_shopping_item(db, owner_id: int, item_id: int, label: Optional[str]) -> None:
+    """Mark a shopping-list item as bought and already in the pantry (so Import won't add it again)."""
+    row = (
+        await db.execute(
+            select(ShoppingItem)
+            .join(ShoppingList, ShoppingItem.list_id == ShoppingList.id)
+            .where(ShoppingItem.id == item_id, ShoppingList.owner_id == owner_id)
+        )
+    ).scalars().first()
+    if not row:
+        return          # stale id (item removed meanwhile): the pantry add still stands
+    row.checked = True
+    row.in_pantry = True
+    if label:
+        row.product_name = label
 
 
 # ─── GET /pantry/barcode/{code} ───────────────────────────────────────────────
@@ -92,8 +123,13 @@ async def lookup_barcode(
     the name. The expiry is only an estimate for the user to confirm or edit.
     """
     from app.agents.normalizer_agent import _keyword_categorize  # noqa: PLC0415
-    from app.services.barcode import lookup_off, parse_pack_size, pick_name  # noqa: PLC0415
+    from app.services.barcode import best_brand, lookup_off, parse_pack_size, pick_name, product_label  # noqa: PLC0415
     from app.services.ingredients import estimate_shelf_life, valid_category  # noqa: PLC0415
+    from app.services.shopping_match import find_shopping_matches  # noqa: PLC0415
+
+    async def matches_for(name: str) -> list[ShoppingMatch]:
+        found = await find_shopping_matches(db, current_user.id, name)
+        return [ShoppingMatch(id=i.id, name=i.name, amount=i.amount, unit=i.unit) for i in found]
 
     def with_shelf_life(out: dict, tags: tuple[str, ...] = ()) -> BarcodeLookup:
         days = estimate_shelf_life(out.get("name"), out.get("category"), tags)
@@ -112,6 +148,8 @@ async def lookup_barcode(
     if remembered:
         return with_shelf_life({
             "found": True, "source": "remembered", "name": remembered.name,
+            "product_name": remembered.product_name,
+            "shopping_matches": await matches_for(remembered.name),
             "quantity": remembered.quantity, "unit": remembered.unit,
             "category": remembered.category,
         })
@@ -123,10 +161,12 @@ async def lookup_barcode(
     name, category = pick_name(product)
     category = valid_category(category) if category else _keyword_categorize(name)
     quantity, unit = parse_pack_size(product.get("quantity"))
-    brand = (product.get("brands") or "").split(",")[0].strip() or None
+    brand = best_brand(product.get("brands")) or None
     return with_shelf_life(
         {
             "found": True, "source": "openfoodfacts", "name": name, "brand": brand,
+            "product_name": product_label(product),
+            "shopping_matches": await matches_for(name),
             "quantity": quantity, "unit": unit, "category": category,
         },
         tuple(product.get("categories_tags") or ()),
@@ -164,8 +204,9 @@ async def add_pantry_item(
     if not category or category == "other":
         category = info.category if info else _keyword_categorize(name)
 
+    label = (data.product_name or "").strip()[:200] or None
     if data.barcode:
-        await _remember_barcode(db, current_user.id, data.barcode, name, quantity, unit, category)
+        await _remember_barcode(db, current_user.id, data.barcode, name, label, quantity, unit, category)
 
     existing = (
         await db.execute(
@@ -177,18 +218,23 @@ async def add_pantry_item(
     ).scalars().first()
     if existing:
         _merge_into(existing, quantity, unit, data.expires_on)
-        await db.flush()
-        return PantryItemOut.model_validate(existing)
+        _add_product(existing, label)
+        item = existing
+    else:
+        item = PantryItem(
+            owner_id=current_user.id,
+            normalized_name=name,
+            quantity=quantity,
+            unit=unit,
+            category=category,
+            expires_on=data.expires_on,
+        )
+        _add_product(item, label)
+        db.add(item)
 
-    item = PantryItem(
-        owner_id=current_user.id,
-        normalized_name=name,
-        quantity=quantity,
-        unit=unit,
-        category=category,
-        expires_on=data.expires_on,
-    )
-    db.add(item)
+    if data.shopping_item_id is not None:
+        await _tick_shopping_item(db, current_user.id, data.shopping_item_id, label)
+
     await db.flush()
     return PantryItemOut.model_validate(item)
 
@@ -275,7 +321,7 @@ async def import_from_shopping_list(
         select(ShoppingList).where(ShoppingList.owner_id == current_user.id)
     )
     shopping_list = sl_result.scalars().first()
-    empty = PantryImportResult(added=0, merged=0, skipped=0, items=[])
+    empty = PantryImportResult(added=0, merged=0, skipped=0, tidied=0, items=[])
     if not shopping_list:
         return empty
 
@@ -294,9 +340,13 @@ async def import_from_shopping_list(
     ).scalars().all()
     by_name = {p.normalized_name: p for p in pantry_rows}
 
-    added = merged = skipped = 0
+    added = merged = skipped = tidied = 0
     touched: dict[int, PantryItem] = {}
     for si in checked_items:
+        if si.in_pantry:                 # scanned in the shop: already counted, just tidy it off the list
+            await db.delete(si)
+            tidied += 1
+            continue
         name = (si.name or "").strip().lower()
         if not name:
             skipped += 1
@@ -332,5 +382,6 @@ async def import_from_shopping_list(
         added=added,
         merged=merged,
         skipped=skipped,
+        tidied=tidied,
         items=[PantryItemOut.model_validate(r) for r in touched.values()],
     )

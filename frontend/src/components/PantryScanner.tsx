@@ -27,7 +27,8 @@ export function PantryScanner({
   onAdded,
   onClose,
 }: {
-  onAdded: (item: PantryItem) => void;
+  /** `tickedItemId` is the shopping-list item that was ticked off by this scan, if any */
+  onAdded: (item: PantryItem, tickedItemId: number | null, productName: string | null) => void;
   onClose: () => void;
 }) {
   const { getToken } = useAuth();
@@ -36,10 +37,12 @@ export function PantryScanner({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [added, setAdded] = useState<PantryItem[]>([]);
+  const [added, setAdded] = useState<{ item: PantryItem; product: string | null; ticked: boolean }[]>([]);
+  const [tickId, setTickId] = useState<number | null>(null);
   const [manual, setManual] = useState("");
 
   const [name, setName] = useState("");
+  const [product, setProduct] = useState("");
   const [qty, setQty] = useState("1");
   const [unit, setUnit] = useState("");
   const [expiry, setExpiry] = useState("");
@@ -62,18 +65,23 @@ export function PantryScanner({
       if (id !== requestId.current) return; // skipped while loading
       setLookup(result);
       setName(result.name ?? "");
+      setProduct(result.product_name ?? "");
       setQty(result.quantity != null ? String(result.quantity) : "1");
       setUnit(result.unit ?? "");
       setExpiry(result.suggested_expiry ?? "");
       setExpiryEdited(false);
+      setTickId(result.shopping_matches[0]?.id ?? null);
     } catch (err) {
       if (id !== requestId.current) return;
       setError(err instanceof Error ? err.message : "Couldn't look that up.");
       setLookup({
-        barcode, found: false, source: "none", name: null, brand: null, quantity: null,
-        unit: null, category: null, shelf_life_days: null, suggested_expiry: null,
+        barcode, found: false, source: "none", name: null, product_name: null, shopping_matches: [],
+        brand: null, quantity: null, unit: null, category: null, shelf_life_days: null,
+        suggested_expiry: null,
       });
+      setTickId(null);
       setName("");
+      setProduct("");
       setQty("1");
       setUnit("");
       setExpiry("");
@@ -106,11 +114,16 @@ export function PantryScanner({
           category: lookup?.category ?? undefined,
           expires_on: expiry || undefined,
           barcode: code,
+          product_name: product.trim() || undefined,
+          shopping_item_id: tickId ?? undefined,
         },
         token
       );
-      onAdded(item);
-      setAdded((prev) => [item, ...prev.filter((i) => i.id !== item.id)]);
+      onAdded(item, tickId, product.trim() || null);
+      setAdded((prev) => [
+        { item, product: product.trim() || null, ticked: tickId !== null },
+        ...prev.filter((a) => a.item.id !== item.id),
+      ]);
       reset();
     } catch (err) {
       setError(err instanceof Error ? `Couldn't add it: ${err.message}` : "Couldn't add it.");
@@ -177,11 +190,20 @@ export function PantryScanner({
                   Added this trip
                 </h3>
                 <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
-                  {added.map((item) => (
+                  {added.map(({ item, product, ticked }) => (
                     <li key={item.id} className="flex items-center gap-2 px-3 py-2">
                       <IngredientIcon icon={item.icon} category={item.category} size="sm" />
-                      <span className="min-w-0 flex-1 truncate text-sm capitalize text-foreground">
-                        {item.normalized_name}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm capitalize text-foreground">
+                          {item.normalized_name}
+                        </span>
+                        {(product || ticked) && (
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {product}
+                            {product && ticked ? " · " : ""}
+                            {ticked ? "ticked on your list" : ""}
+                          </span>
+                        )}
                       </span>
                       <span className="text-xs tabular-nums text-muted-foreground">
                         {amountText(item.quantity, item.unit)}
@@ -220,15 +242,27 @@ export function PantryScanner({
                 </div>
 
                 <div className="grid grid-cols-6 gap-2">
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Name, e.g. tomato ketchup"
-                    aria-label="Name"
-                    className={cn(field, "col-span-6")}
-                    autoFocus={!lookup.found}
-                  />
+                  <label className="col-span-6 text-xs text-muted-foreground">
+                    Product
+                    <input
+                      type="text"
+                      value={product}
+                      onChange={(e) => setProduct(e.target.value)}
+                      placeholder="e.g. Heinz Tomato Ketchup"
+                      className={cn(field, "mt-1 font-semibold")}
+                    />
+                  </label>
+                  <label className="col-span-6 text-xs text-muted-foreground">
+                    Save in pantry as
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. ketchup"
+                      className={cn(field, "mt-1")}
+                      autoFocus={!lookup.found}
+                    />
+                  </label>
                   <input
                     type="number"
                     value={qty}
@@ -268,6 +302,37 @@ export function PantryScanner({
                       ? `Estimated from typical shelf life (~${lookup.shelf_life_days} days). Change it if the pack says otherwise.`
                       : "No estimate for this product — add a date if you want a reminder."}
                 </p>
+
+                {lookup.shopping_matches.length > 0 && (
+                  <fieldset className="mt-4 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                    <legend className="px-1 text-xs font-medium text-primary">Tick on your shopping list</legend>
+                    {lookup.shopping_matches.map((m) => (
+                      <label key={m.id} className="flex items-center gap-2 py-1 text-sm text-foreground">
+                        <input
+                          type="radio"
+                          name="tick"
+                          checked={tickId === m.id}
+                          onChange={() => setTickId(m.id)}
+                          className="accent-[hsl(var(--primary))]"
+                        />
+                        <span className="capitalize">{m.name}</span>
+                        {m.amount != null && (
+                          <span className="text-xs tabular-nums text-muted-foreground">{amountText(m.amount, m.unit)}</span>
+                        )}
+                      </label>
+                    ))}
+                    <label className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
+                      <input
+                        type="radio"
+                        name="tick"
+                        checked={tickId === null}
+                        onChange={() => setTickId(null)}
+                        className="accent-[hsl(var(--primary))]"
+                      />
+                      Don't tick anything
+                    </label>
+                  </fieldset>
+                )}
 
                 {error && (
                   <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 p-2 text-xs text-red-400">{error}</p>

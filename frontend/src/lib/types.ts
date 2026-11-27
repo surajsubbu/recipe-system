@@ -176,6 +176,10 @@ export interface ShoppingItem {
   unit: string | null;
   category: IngredientCategory | null;
   checked: boolean;
+  /** What was actually bought, e.g. "Heinz Tomato Ketchup" — set when scanned */
+  product_name: string | null;
+  /** Already added to the pantry (scanned), so Import won't add it again */
+  in_pantry: boolean;
   /** Empty for items typed in by hand */
   sources: ShoppingItemSource[];
   icon: string;
@@ -289,6 +293,8 @@ export interface PantryItem {
   unit: string | null;
   category: string | null;
   expires_on: string | null;
+  /** Products scanned for this item, e.g. ["Heinz Tomato Ketchup"] */
+  products: string[];
   updated_at: string;
   icon: string;
 }
@@ -297,7 +303,15 @@ export interface PantryImportResult {
   added: number;
   merged: number;
   skipped: number;
+  tidied: number;
   items: PantryItem[];
+}
+
+export interface ShoppingMatch {
+  id: number;
+  name: string;
+  amount: number | null;
+  unit: string | null;
 }
 
 export interface BarcodeLookup {
@@ -305,6 +319,10 @@ export interface BarcodeLookup {
   found: boolean;
   source: "remembered" | "openfoodfacts" | "none";
   name: string | null;
+  /** What was bought ("Heinz Tomato Ketchup"); `name` is the generic item ("ketchup") */
+  product_name: string | null;
+  /** Unticked shopping-list items this product could cover, best first */
+  shopping_matches: ShoppingMatch[];
   brand: string | null;
   quantity: number | null;
   unit: string | null;
@@ -322,6 +340,9 @@ export interface PantryItemCreate {
   expires_on?: string | null;
   /** Set when the item came from a scan, so the name is remembered */
   barcode?: string | null;
+  product_name?: string | null;
+  /** Tick this shopping-list item and mark it as already in the pantry */
+  shopping_item_id?: number | null;
 }
 
 export type PantryGrouped = Record<string, PantryItem[]>;

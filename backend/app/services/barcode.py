@@ -42,6 +42,21 @@ def parse_pack_size(text: Optional[str]) -> tuple[Optional[float], Optional[str]
     return round(amount, 2), unit
 
 
+_COMPANY = re.compile(
+    r"\b(ltd|limited|inc|llc|plc|gmbh|b\.?v\.?|s\.?a\.?|s\.?p\.?a\.?|co|corp|corporation|company|foods?|group)\b\.?",
+    re.IGNORECASE,
+)
+
+
+def best_brand(brands: Optional[str]) -> str:
+    """First real brand in Open Food Facts' comma list; company names ("H J Heinz Foods UK Ltd") are skipped."""
+    names = [b.strip() for b in (brands or "").split(",") if b.strip()]
+    for b in names:
+        if not _COMPANY.search(b):
+            return b
+    return ""
+
+
 def _strip_brand_and_size(text: str, brand: str) -> str:
     out = text
     if brand:
@@ -50,17 +65,30 @@ def _strip_brand_and_size(text: str, brand: str) -> str:
     return re.sub(r"\s+", " ", out).strip(" -,.").lower()
 
 
+def product_label(product: dict) -> Optional[str]:
+    """'Heinz' + 'Heinz Tomato Ketchup 500g' → 'Heinz Tomato Ketchup' — what was actually bought."""
+    brand = best_brand(product.get("brands"))
+    title = (product.get("product_name") or product.get("generic_name") or "").strip()
+    title = re.sub(r"\b\d+(?:[.,]\d+)?\s*(?:kg|g|ml|cl|l|oz|lb)\b", " ", title, flags=re.IGNORECASE)
+    title = re.sub(r"\s+", " ", title).strip(" -,.")
+    if brand and brand.lower() not in title.lower():
+        title = f"{brand} {title}".strip()
+    return title[:200] or None
+
+
 def pick_name(product: dict) -> tuple[str, Optional[str]]:
     """
     Pantry name and category for an Open Food Facts product. Prefers a name the
     ingredient dictionary knows ("Heinz Tomato Ketchup" → "ketchup"), then the
     most specific product category, and finally the cleaned-up product name.
     """
-    brand = (product.get("brands") or "").split(",")[0].strip()
+    brand = best_brand(product.get("brands"))
     generic = (product.get("generic_name") or "").strip()
     title = (product.get("product_name") or "").strip()
 
     candidates = [generic, _strip_brand_and_size(title, brand), title]
+    # "Baked beans in tomato sauce" → also try "baked beans"
+    candidates += [c.split(" in ")[0].strip() for c in list(candidates) if " in " in c.lower()]
     for tag in reversed(product.get("categories_tags") or []):    # most specific last in OFF
         candidates.append(tag.split(":", 1)[-1].replace("-", " "))
 

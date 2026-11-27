@@ -1,0 +1,76 @@
+"""
+Which unticked shopping-list item does a scanned product satisfy?
+
+A scan of "Heinz Tomato Ketchup" (pantry name "ketchup") should tick a list
+item "ketchup"; a scan of "cheddar" should tick "cheese". A generic scan
+("cheese") must NOT tick a specific item ("feta"), that guess is too loose.
+"""
+from typing import Optional
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import ShoppingItem, ShoppingList
+from app.services.ingredients import resolve
+
+
+def _canon(name: str) -> tuple[str, Optional[str], bool]:
+    """(canonical name, family, known to the dictionary)"""
+    n = name.lower().strip()
+    info = resolve(n)
+    return (info.name, info.parent, True) if info else (n, None, False)
+
+
+def match_tier(scanned: str, scanned_parent: Optional[str], scanned_known: bool, item_name: str) -> Optional[int]:
+    """
+    0 = same ingredient; 1 = a name the dictionary doesn't know that ends with the
+    list item ("chocolate chip cookie" → "cookie"), never for known ingredients, so
+    "coconut milk" does not tick "milk"; 2 = the list item is the scan's family
+    ("cheddar" → "cheese").
+    """
+    item, _, _ = _canon(item_name)
+    if item == scanned:
+        return 0
+    if not scanned_known and scanned.endswith(f" {item}"):
+        return 1
+    if scanned_parent and item == scanned_parent:
+        return 2
+    return None
+
+
+async def find_shopping_matches(
+    db: AsyncSession,
+    owner_id: int,
+    name: str,
+    limit: int = 3,
+) -> list[ShoppingItem]:
+    """Best-first unticked items on the user's current list that this product could cover."""
+    shopping_list = (
+        await db.execute(
+            select(ShoppingList)
+            .where(ShoppingList.owner_id == owner_id)
+            .order_by(ShoppingList.created_at.desc())
+            .limit(1)
+        )
+    ).scalars().first()
+    if not shopping_list:
+        return []
+
+    items = (
+        await db.execute(
+            select(ShoppingItem).where(
+                ShoppingItem.list_id == shopping_list.id,
+                ShoppingItem.checked == False,  # noqa: E712
+                ShoppingItem.in_pantry == False,  # noqa: E712
+            )
+        )
+    ).scalars().all()
+
+    scanned, parent, known = _canon(name)
+    ranked = []
+    for item in items:
+        tier = match_tier(scanned, parent, known, item.name)
+        if tier is not None:
+            ranked.append((tier, item.id, item))
+    ranked.sort(key=lambda t: (t[0], t[1]))
+    return [t[2] for t in ranked[:limit]]

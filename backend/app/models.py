@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    JSON,
     Integer,
     String,
     Table,
@@ -169,6 +170,8 @@ class ShoppingItem(Base):
     unit          = Column(String(100))
     category      = Column(String(100))
     checked       = Column(Boolean, default=False, nullable=False)
+    product_name  = Column(String(500), nullable=True)   # what was actually bought, set when scanned
+    in_pantry     = Column(Boolean, default=False, server_default="false", nullable=False)  # already added to the pantry
 
     shopping_list: Optional["ShoppingList"]   = relationship("ShoppingList",       back_populates="items")
     sources:       List["ShoppingItemSource"] = relationship("ShoppingItemSource", back_populates="item", cascade="all, delete-orphan", passive_deletes=True, order_by="ShoppingItemSource.id")
@@ -240,6 +243,7 @@ class PantryItem(Base):
     unit            = Column(String(100), nullable=True)
     category        = Column(String(100), nullable=True)
     expires_on      = Column(Date, nullable=True)
+    products        = Column(JSON, nullable=True)   # product names scanned for this item, e.g. ["Heinz Tomato Ketchup"]
     updated_at      = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
@@ -258,6 +262,7 @@ class BarcodeProduct(Base):
     owner_id   = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     barcode    = Column(String(32), nullable=False)
     name       = Column(String(500), nullable=False)
+    product_name = Column(String(500), nullable=True)   # e.g. "Heinz Tomato Ketchup"
     quantity   = Column(Float, nullable=True)     # pack size, e.g. 500 (g)
     unit       = Column(String(100), nullable=True)
     category   = Column(String(100), nullable=True)

@@ -141,10 +141,11 @@ export default function PantryPage() {
       const r = await pantryApi.importFromShoppingList(token);
       const done = r.added + r.merged;
       setNotice(
-        done === 0 && r.skipped === 0
+        done === 0 && r.skipped === 0 && r.tidied === 0
           ? "Nothing to import — tick items on your shopping list first."
           : `Moved ${done} item${done !== 1 ? "s" : ""} from your shopping list` +
-              (r.skipped ? ` (${r.skipped} left on the list — different units).` : ".")
+              (r.skipped ? ` (${r.skipped} left on the list — different units).` : ".") +
+              (r.tidied ? ` ${r.tidied} you'd already scanned ${r.tidied !== 1 ? "were" : "was"} just cleared off.` : "")
       );
       await load();
     } catch {
@@ -158,7 +159,12 @@ export default function PantryPage() {
   const visible = useMemo(
     () =>
       q
-        ? items.filter((i) => i.name.includes(q) || (i.parent_name ?? "").includes(q))
+        ? items.filter(
+            (i) =>
+              i.name.includes(q) ||
+              (i.parent_name ?? "").includes(q) ||
+              i.products.some((p) => p.toLowerCase().includes(q))
+          )
         : items,
     [items, q]
   );
@@ -173,7 +179,7 @@ export default function PantryPage() {
 
   return (
     <div className="px-safe mx-auto max-w-2xl px-4 pt-6">
-      {scanning && <PantryScanner onAdded={upsertLocal} onClose={() => setScanning(false)} />}
+      {scanning && <PantryScanner onAdded={(item) => upsertLocal(item)} onClose={() => setScanning(false)} />}
 
       {/* Header */}
       <div className="mb-4 flex items-end justify-between gap-3">
@@ -440,6 +446,9 @@ function PantryRow({
           )}
           {item.name}
         </p>
+        {item.products.length > 0 && (
+          <p className="truncate text-xs text-muted-foreground">{item.products.join(", ")}</p>
+        )}
       </button>
 
       {days != null && (

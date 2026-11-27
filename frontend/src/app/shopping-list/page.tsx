@@ -9,12 +9,14 @@ import { PageSpinner } from "@/components/LoadingSpinner";
 import { cn, categoryMeta, capitalize } from "@/lib/utils";
 import { IngredientIcon } from "@/components/IngredientIcon";
 import { FamilyHeading } from "@/components/FamilyHeading";
+import { PantryScanner } from "@/components/PantryScanner";
 import { groupByCategory, sortedCategories, groupByFamily, amountText } from "@/lib/grouping";
 import {
   TrashIcon,
   CheckIcon,
   ArchiveBoxArrowDownIcon,
   PlusIcon,
+  QrCodeIcon,
 } from "@heroicons/react/24/outline";
 
 // ─── Recipe markers ───────────────────────────────────────────────────────────
@@ -75,6 +77,7 @@ export default function ShoppingListPage() {
   const [addedToPantry, setAddedToPantry] = useState<Set<number>>(new Set());
   const [newItem, setNewItem] = useState("");
   const [adding, setAdding] = useState(false);
+  const [scanning, setScanning] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -145,6 +148,22 @@ export default function ShoppingListPage() {
     }
   }
 
+  /** Reflect a scan / pantry-add locally: ticked, already in the pantry, and what was bought */
+  function markBought(itemId: number, productName: string | null) {
+    setList((prev) =>
+      prev
+        ? {
+            ...prev,
+            items: prev.items.map((it) =>
+              it.id === itemId
+                ? { ...it, checked: true, in_pantry: true, product_name: productName ?? it.product_name }
+                : it
+            ),
+          }
+        : prev
+    );
+  }
+
   async function addToPantry(item: ShoppingItem) {
     if (addedToPantry.has(item.id)) return;
     try {
@@ -155,10 +174,12 @@ export default function ShoppingListPage() {
           quantity: item.amount ?? undefined,
           unit: item.unit ?? undefined,
           category: item.category ?? undefined,
+          shopping_item_id: item.id,
         },
         token
       );
       setAddedToPantry((prev) => new Set(prev).add(item.id));
+      markBought(item.id, null);
     } catch {
       // silently ignore — button stays interactive
     }
@@ -207,7 +228,7 @@ export default function ShoppingListPage() {
         item={item}
         inFamily={inFamily}
         legend={legend}
-        inPantry={addedToPantry.has(item.id)}
+        inPantry={item.in_pantry || addedToPantry.has(item.id)}
         onToggle={() => toggleItem(item.id, !item.checked)}
         onPantry={() => addToPantry(item)}
         onRemove={() => removeItem(item.id)}
@@ -217,6 +238,15 @@ export default function ShoppingListPage() {
 
   return (
     <div className="px-safe mx-auto max-w-2xl px-4 pt-6">
+      {scanning && (
+        <PantryScanner
+          onAdded={(_item, tickedId, productName) => {
+            if (tickedId !== null) markBought(tickedId, productName);
+          }}
+          onClose={() => setScanning(false)}
+        />
+      )}
+
       {/* Header */}
       <div className="mb-4 flex items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -235,8 +265,17 @@ export default function ShoppingListPage() {
             </div>
           )}
         </div>
-        {items.length > 0 && (
-          <div className="flex gap-2">
+        <div className="flex gap-2">
+          <button
+            onClick={() => setScanning(true)}
+            className="flex items-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition-transform active:scale-95"
+            title="Scan products as you shop: ticks them off and adds them to the pantry"
+          >
+            <QrCodeIcon className="h-4 w-4" aria-hidden="true" />
+            Scan
+          </button>
+          {items.length > 0 && (
+            <>
             {checkedCount > 0 && (
               <button
                 onClick={clearChecked}
@@ -255,8 +294,9 @@ export default function ShoppingListPage() {
               <TrashIcon className="h-4 w-4" aria-hidden="true" />
               Clear all
             </button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Add your own item */}
@@ -425,6 +465,9 @@ function ItemRow({
           )}
           {item.name}
         </p>
+        {item.product_name && (
+          <p className="truncate text-xs text-muted-foreground">{item.product_name}</p>
+        )}
       </div>
 
       {/* Recipe markers — link to the recipe(s) this item is for */}

@@ -217,6 +217,8 @@ class ShoppingItemOut(BaseModel):
     unit: Optional[str] = None
     checked: bool
     category: Optional[str] = None
+    product_name: Optional[str] = None
+    in_pantry: bool = False
     sources: List[ShoppingItemSourceOut] = []
 
     model_config = {"from_attributes": True}
@@ -321,6 +323,10 @@ class PantryItemCreate(BaseModel):
     expires_on: Optional[date] = None
     # Set when the item came from a scan; the confirmed name is remembered for next time
     barcode: Optional[str] = Field(None, pattern=r"^\d{6,14}$")
+    # What was actually bought, e.g. "Heinz Tomato Ketchup" (the item name stays "ketchup")
+    product_name: Optional[str] = Field(None, max_length=200)
+    # Shopping-list item to tick off (and not import a second time)
+    shopping_item_id: Optional[int] = None
 
 
 class PantryItemUpdate(BaseModel):
@@ -337,9 +343,15 @@ class PantryItemOut(BaseModel):
     unit: Optional[str] = None
     category: Optional[str] = None
     expires_on: Optional[date] = None
+    products: List[str] = []
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @field_validator("products", mode="before")
+    @classmethod
+    def _no_null_products(cls, v):
+        return v or []
 
     @computed_field
     @property
@@ -355,11 +367,21 @@ class PantryItemOut(BaseModel):
         return icon_for(self.normalized_name, self.category, self.parent_name)
 
 
+class ShoppingMatch(BaseModel):
+    """An unticked shopping-list item the scanned product could satisfy."""
+    id: int
+    name: str
+    amount: Optional[float] = None
+    unit: Optional[str] = None
+
+
 class BarcodeLookup(BaseModel):
     barcode: str
     found: bool
     source: str                       # "remembered" | "openfoodfacts" | "none"
     name: Optional[str] = None
+    product_name: Optional[str] = None   # "Heinz Tomato Ketchup" — name is the generic "ketchup"
+    shopping_matches: List[ShoppingMatch] = []
     brand: Optional[str] = None
     quantity: Optional[float] = None  # pack size
     unit: Optional[str] = None
@@ -372,6 +394,7 @@ class PantryImportResult(BaseModel):
     added: int
     merged: int
     skipped: int
+    tidied: int = 0                   # ticked items already scanned into the pantry, just removed from the list
     items: List[PantryItemOut]
 
 
