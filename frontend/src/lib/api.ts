@@ -36,6 +36,8 @@ import type {
   PantryImportResult,
   PantryItemCreate,
   PantryItemUpdate,
+  PantryBulkResult,
+  ReceiptParse,
 } from "./types";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
@@ -96,8 +98,10 @@ export async function apiFetch<T>(
   token: string | null,
   options: RequestInit = {}
 ): Promise<T> {
+  // A FormData body needs the browser to set its own multipart Content-Type (with the boundary)
+  const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isForm ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string>),
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
@@ -383,6 +387,24 @@ export const pantryApi = {
 
   lookupBarcode: (code: string, token: string | null): Promise<BarcodeLookup> =>
     apiFetch<BarcodeLookup>(`/pantry/barcode/${encodeURIComponent(code)}`, token),
+
+  /** Photos of one receipt (1–3) → reviewable pantry lines. Nothing is saved server-side. */
+  readReceipt: (
+    files: File[],
+    token: string | null,
+    signal?: AbortSignal
+  ): Promise<ReceiptParse> => {
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f));
+    return apiFetch<ReceiptParse>("/pantry/receipt", token, { method: "POST", body: form, signal });
+  },
+
+  /** Add several reviewed items in one go (same merging as `create`) */
+  createBulk: (items: PantryItemCreate[], token: string | null): Promise<PantryBulkResult> =>
+    apiFetch<PantryBulkResult>("/pantry/items/bulk", token, {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
 
   importFromShoppingList: (
     token: string | null

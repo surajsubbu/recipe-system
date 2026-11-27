@@ -398,6 +398,56 @@ class PantryImportResult(BaseModel):
     items: List[PantryItemOut]
 
 
+# ─── Receipt photo → pantry ───────────────────────────────────────────────────
+
+class ReceiptLine(BaseModel):
+    """One food line read from a receipt, mapped to a pantry item for the user to review."""
+    text: str                                     # the line as printed ("RISPENTOMATEN")
+    product_name: Optional[str] = None            # what was bought, in the receipt's language
+    name: str                                     # English generic pantry name ("tomato")
+    parent_name: Optional[str] = None
+    category: Optional[str] = None
+    quantity: Optional[float] = None
+    unit: Optional[str] = None
+    shelf_life_days: Optional[int] = None
+    suggested_expiry: Optional[date] = None       # counted from the purchase date
+    shopping_matches: List[ShoppingMatch] = []
+    # Probably added already (scanned in the shop within the last day): starts unticked in the review
+    possible_duplicate: bool = False
+
+    @computed_field
+    @property
+    def icon(self) -> str:
+        from app.services.ingredients import icon_for  # noqa: PLC0415
+        return icon_for(self.name, self.category, self.parent_name)
+
+
+class ReceiptParse(BaseModel):
+    store: Optional[str] = None
+    purchase_date: date                           # the date the expiry estimates count from
+    date_from_receipt: bool = False               # False: not readable on the photo, today was used
+    lines: List[ReceiptLine]
+
+
+class PantryBulkCreate(BaseModel):
+    items: List[PantryItemCreate] = Field(..., min_length=1, max_length=60)
+
+
+class PantryBulkEntry(BaseModel):
+    """What happened to one submitted item, in the order they were sent."""
+    item: PantryItemOut
+    merged: bool                                  # folded into an existing pantry row
+    ticked_shopping_item_id: Optional[int] = None
+    product_name: Optional[str] = None
+
+
+class PantryBulkResult(BaseModel):
+    entries: List[PantryBulkEntry]
+    added: int
+    merged: int
+    ticked: int
+
+
 # ─── Cook from Pantry ─────────────────────────────────────────────────────────
 
 class CookableRecipe(RecipeSummary):

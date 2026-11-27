@@ -51,6 +51,9 @@ For each ingredient:
      "coriander powder" are different; "dried red chilli" and "chilli powder" are different.
    - Keep plant-based markers: "soy yogurt", "vegan cream", "oat milk" (never just "yogurt"/"cream"/"milk").
    - Spell chilli with two l's.
+   - Names in German (or another European language), e.g. from supermarket labels, become the
+     English name: "Bio Vollmilch 3,5%" → "milk", "Zwiebeln" → "onion". Indian names such as
+     paneer, ghee, atta or jeera stay as they are.
    Examples: "2 large cloves garlic, minced" → "garlic"; "Heinz tomato ketchup" → "ketchup".
 
 2. Give the parent: the generic family you'd group it under on a shopping list,

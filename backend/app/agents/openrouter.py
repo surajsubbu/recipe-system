@@ -33,6 +33,8 @@ SMART_MODEL: str = os.getenv(
 BALANCED_MODEL: str = os.getenv(
     "OPENROUTER_BALANCED_MODEL", "google/gemini-2.5-flash"
 )
+# Reads receipt photos; must accept image input (the balanced Gemini model does)
+VISION_MODEL: str = os.getenv("OPENROUTER_VISION_MODEL", BALANCED_MODEL)
 
 # ─── Client factory ───────────────────────────────────────────────────────────
 
@@ -57,6 +59,7 @@ def chat_complete(
     temperature: float = 0.1,
     max_tokens: int = 4096,
     json_mode: bool = False,
+    timeout: Optional[float] = None,
 ) -> str:
     """
     Synchronous chat completion via OpenRouter.
@@ -67,6 +70,7 @@ def chat_complete(
         temperature: Sampling temperature (0 = deterministic)
         max_tokens:  Maximum tokens in the completion
         json_mode:   Force JSON object output (not all models support this)
+        timeout:     Seconds before giving up (default: the SDK's, which is long)
 
     Returns:
         The assistant message content as a plain string.
@@ -85,6 +89,8 @@ def chat_complete(
 
     if json_mode:
         kwargs["response_format"] = {"type": "json_object"}
+    if timeout is not None:
+        kwargs["timeout"] = timeout
 
     logger.debug("OpenRouter request model=%s messages=%d", model, len(messages))
 

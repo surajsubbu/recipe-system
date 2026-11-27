@@ -2,12 +2,13 @@
 
 import { useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import { CheckIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ReceiptPercentIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { pantryApi } from "@/lib/api";
 import type { BarcodeLookup, PantryItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { IngredientIcon } from "@/components/IngredientIcon";
+import { ReceiptImport } from "@/components/ReceiptImport";
 import { amountText } from "@/lib/grouping";
 
 const SOURCE_LABEL: Record<BarcodeLookup["source"], string> = {
@@ -40,6 +41,7 @@ export function PantryScanner({
   const [added, setAdded] = useState<{ item: PantryItem; product: string | null; ticked: boolean }[]>([]);
   const [tickId, setTickId] = useState<number | null>(null);
   const [manual, setManual] = useState("");
+  const [receipt, setReceipt] = useState(false);
 
   const [name, setName] = useState("");
   const [product, setProduct] = useState("");
@@ -141,15 +143,28 @@ export function PantryScanner({
     >
       <div className="flex items-center justify-between px-4 py-3">
         <h2 className="text-base font-semibold text-foreground">Scan items</h2>
-        <button
-          onClick={onClose}
-          className="rounded-xl border border-border bg-card px-4 py-1.5 text-sm font-medium text-foreground"
-        >
-          Done{added.length > 0 ? ` (${added.length})` : ""}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setReceipt(true)}
+            className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground"
+          >
+            <ReceiptPercentIcon className="h-4 w-4" aria-hidden="true" />
+            Receipt
+          </button>
+          <button
+            onClick={onClose}
+            className="rounded-xl border border-border bg-card px-4 py-1.5 text-sm font-medium text-foreground"
+          >
+            Done{added.length > 0 ? ` (${added.length})` : ""}
+          </button>
+        </div>
       </div>
 
-      <BarcodeScanner onDetect={handleCode} paused={active} className="h-[34vh] min-h-[200px] flex-shrink-0" />
+      {/* Unmounted while the receipt flow is open so the camera is free for the phone's own camera app */}
+      {!receipt && (
+        <BarcodeScanner onDetect={handleCode} paused={active} className="h-[34vh] min-h-[200px] flex-shrink-0" />
+      )}
+      {receipt && <div className="h-[34vh] min-h-[200px] flex-shrink-0" aria-hidden="true" />}
 
       <div className="flex-1 overflow-y-auto px-4 pb-8 pt-4">
         {!active ? (
@@ -358,6 +373,14 @@ export function PantryScanner({
           </div>
         )}
       </div>
+
+      {receipt && (
+        <ReceiptImport
+          onAdded={onAdded}
+          onClose={() => setReceipt(false)}
+          onDone={onClose}
+        />
+      )}
     </div>
   );
 }

@@ -50,6 +50,8 @@ _UNIT_ALIASES = {
     "sprigs": "sprig", "leaves": "leaf", "bunches": "bunch", "handfuls": "handful",
     "slices": "slice", "cans": "can", "tins": "can", "tin": "can", "packs": "pack",
     "packets": "pack", "packet": "pack", "heads": "head", "stalks": "stalk", "pods": "pod",
+    # German receipts and packs: Stück = a bare count, Packung = pack
+    "stk": None, "st": None, "stück": None, "stueck": None, "pck": "pack", "pckg": "pack",
     "inches": "inch", "dashes": "dash", "drops": "drop", "sticks": "stick",
     "whole": None, "nos": None, "no": None, "number": None,
 }

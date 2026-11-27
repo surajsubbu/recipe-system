@@ -5,6 +5,7 @@ A scan of "Heinz Tomato Ketchup" (pantry name "ketchup") should tick a list
 item "ketchup"; a scan of "cheddar" should tick "cheese". A generic scan
 ("cheese") must NOT tick a specific item ("feta"), that guess is too loose.
 """
+from dataclasses import dataclass, field
 from typing import Optional
 
 from sqlalchemy import select
@@ -38,13 +39,15 @@ def match_tier(scanned: str, scanned_parent: Optional[str], scanned_known: bool,
     return None
 
 
-async def find_shopping_matches(
-    db: AsyncSession,
-    owner_id: int,
-    name: str,
-    limit: int = 3,
-) -> list[ShoppingItem]:
-    """Best-first unticked items on the user's current list that this product could cover."""
+@dataclass
+class ListItems:
+    """The user's current shopping list, split by what a scan could still do with each item."""
+    open: list[ShoppingItem] = field(default_factory=list)         # not ticked: a scan can tick these
+    in_pantry: list[ShoppingItem] = field(default_factory=list)    # already scanned in the shop
+
+
+async def load_list_items(db: AsyncSession, owner_id: int) -> ListItems:
+    """One query pair for the whole list, so a receipt with 40 lines does not query 80 times."""
     shopping_list = (
         await db.execute(
             select(ShoppingList)
@@ -54,18 +57,19 @@ async def find_shopping_matches(
         )
     ).scalars().first()
     if not shopping_list:
-        return []
+        return ListItems()
 
     items = (
-        await db.execute(
-            select(ShoppingItem).where(
-                ShoppingItem.list_id == shopping_list.id,
-                ShoppingItem.checked == False,  # noqa: E712
-                ShoppingItem.in_pantry == False,  # noqa: E712
-            )
-        )
+        await db.execute(select(ShoppingItem).where(ShoppingItem.list_id == shopping_list.id))
     ).scalars().all()
+    return ListItems(
+        open=[i for i in items if not i.checked and not i.in_pantry],
+        in_pantry=[i for i in items if i.in_pantry],
+    )
 
+
+def rank_matches(items: list[ShoppingItem], name: str, limit: int = 3) -> list[ShoppingItem]:
+    """Best-first items from `items` that a product called `name` could cover."""
     scanned, parent, known = _canon(name)
     ranked = []
     for item in items:
@@ -74,3 +78,13 @@ async def find_shopping_matches(
             ranked.append((tier, item.id, item))
     ranked.sort(key=lambda t: (t[0], t[1]))
     return [t[2] for t in ranked[:limit]]
+
+
+async def find_shopping_matches(
+    db: AsyncSession,
+    owner_id: int,
+    name: str,
+    limit: int = 3,
+) -> list[ShoppingItem]:
+    """Best-first unticked items on the user's current list that this product could cover."""
+    return rank_matches((await load_list_items(db, owner_id)).open, name, limit)

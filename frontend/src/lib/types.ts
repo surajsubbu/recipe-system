@@ -345,6 +345,50 @@ export interface PantryItemCreate {
   shopping_item_id?: number | null;
 }
 
+/** One food line read from a receipt photo, already mapped to a pantry item for review */
+export interface ReceiptLine {
+  /** The line as printed ("RISPENTOMATEN") */
+  text: string;
+  /** What was bought, in the receipt's language ("Rispentomaten") */
+  product_name: string | null;
+  /** English generic pantry name ("tomato") */
+  name: string;
+  parent_name: string | null;
+  category: string | null;
+  quantity: number | null;
+  unit: string | null;
+  shelf_life_days: number | null;
+  /** YYYY-MM-DD, counted from the purchase date — an estimate, meant to be edited */
+  suggested_expiry: string | null;
+  shopping_matches: ShoppingMatch[];
+  /** Probably already added by scanning in the shop: starts unticked */
+  possible_duplicate: boolean;
+  icon: string;
+}
+
+export interface ReceiptParse {
+  store: string | null;
+  /** YYYY-MM-DD the expiry estimates count from */
+  purchase_date: string;
+  /** false: no usable date on the photo, today was used */
+  date_from_receipt: boolean;
+  lines: ReceiptLine[];
+}
+
+export interface PantryBulkEntry {
+  item: PantryItem;
+  merged: boolean;
+  ticked_shopping_item_id: number | null;
+  product_name: string | null;
+}
+
+export interface PantryBulkResult {
+  entries: PantryBulkEntry[];
+  added: number;
+  merged: number;
+  ticked: number;
+}
+
 export type PantryGrouped = Record<string, PantryItem[]>;
 
 export interface PantryItemUpdate {
