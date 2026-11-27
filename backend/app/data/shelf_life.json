@@ -46,7 +46,9 @@
     "salt": 1825,
     "flour": 365,
     "rice": 730,
-    "oil": 365
+    "oil": 365,
+    "tortellini": 14,
+    "schupfnudeln": 21
   },
   "category_days": {
     "vegetables": 7,

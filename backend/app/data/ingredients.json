@@ -1177,6 +1177,9 @@
    "category": "ground_spices",
    "icon": "🥄",
    "aliases": [
+    "ground paprika",
+    "paprika powder",
+    "paprikapulver",
     "sweet paprika"
    ]
   },
@@ -1567,6 +1570,180 @@
    "icon": "🧃",
    "aliases": [
     "fruit juice"
+   ]
+  },
+  "garlic powder": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "garlic granules",
+    "granulated garlic",
+    "knoblauchpulver"
+   ]
+  },
+  "sumac": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "sumac powder",
+    "ground sumac"
+   ]
+  },
+  "chaat masala": {
+   "category": "ground_spices",
+   "icon": "🥄",
+   "aliases": [
+    "chat masala"
+   ]
+  },
+  "panch phoran": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "panchphoran",
+    "panch phoron",
+    "panchphoron",
+    "panchphoran seeds",
+    "panch phoran seeds",
+    "bengali five spice"
+   ]
+  },
+  "sesame seeds": {
+   "category": "whole_spices",
+   "icon": "🌰",
+   "aliases": [
+    "til",
+    "white sesame seeds",
+    "black sesame seeds",
+    "toasted sesame seeds"
+   ]
+  },
+  "cornstarch": {
+   "category": "basics",
+   "icon": "🌽",
+   "aliases": [
+    "cornflour",
+    "corn starch",
+    "maize starch",
+    "maizena"
+   ]
+  },
+  "dark soy sauce": {
+   "parent": "soy sauce",
+   "aliases": [
+    "dark soya sauce"
+   ]
+  },
+  "oyster sauce": {
+   "category": "condiments",
+   "icon": "🥢",
+   "fish": true,
+   "aliases": [
+    "oyster flavoured sauce"
+   ]
+  },
+  "pesto": {
+   "category": "condiments",
+   "icon": "🌿",
+   "aliases": [
+    "basil pesto",
+    "pesto genovese",
+    "green pesto"
+   ]
+  },
+  "sun-dried tomato pesto": {
+   "parent": "pesto",
+   "aliases": [
+    "red pesto",
+    "pesto rosso",
+    "tomato pesto",
+    "sundried tomato pesto"
+   ]
+  },
+  "curry paste": {
+   "category": "condiments",
+   "icon": "🫙",
+   "aliases": [
+    "thai curry paste"
+   ]
+  },
+  "red curry paste": {
+   "parent": "curry paste",
+   "aliases": [
+    "thai red curry paste",
+    "red thai curry paste"
+   ]
+  },
+  "vegetable bouillon": {
+   "parent": "vegetable stock",
+   "aliases": [
+    "stock cube",
+    "stock cubes",
+    "bouillon cube",
+    "bouillon cubes",
+    "vegetable stock cube",
+    "vegetable stock cubes",
+    "vegetable broth powder",
+    "vegetable stock powder",
+    "stock powder",
+    "bouillon powder",
+    "vegetable bouillon powder",
+    "gemüsebrühe"
+   ]
+  },
+  "white beans": {
+   "category": "legumes",
+   "icon": "🫘",
+   "aliases": [
+    "cannellini beans",
+    "cannellini",
+    "navy beans",
+    "haricot beans",
+    "white kidney beans"
+   ]
+  },
+  "pomegranate": {
+   "category": "fruit",
+   "icon": "🍎",
+   "aliases": [
+    "pomegranate seeds",
+    "pomegranate arils",
+    "anar"
+   ]
+  },
+  "tortellini": {
+   "parent": "pasta",
+   "category": "dairy",
+   "icon": "🍝",
+   "aliases": [
+    "cheese tortellini",
+    "fresh tortellini"
+   ]
+  },
+  "schupfnudeln": {
+   "category": "grains",
+   "icon": "🍝",
+   "aliases": [
+    "schupfnudel",
+    "fingernudeln",
+    "potato noodles",
+    "german potato noodles"
+   ]
+  },
+  "cremefine": {
+   "parent": "cream",
+   "aliases": [
+    "crème fine",
+    "creme fine",
+    "cremefine 7%",
+    "cremefine 15%",
+    "cremefine zum kochen"
+   ]
+  },
+  "low-fat paneer": {
+   "parent": "paneer",
+   "aliases": [
+    "low fat paneer"
    ]
   }
  }
