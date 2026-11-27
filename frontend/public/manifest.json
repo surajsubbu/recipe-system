@@ -73,5 +73,15 @@
       ]
     }
   ],
+  "share_target": {
+    "action": "https://recipe.surajsubramanian.com/add",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "prefer_related_applications": false
 }

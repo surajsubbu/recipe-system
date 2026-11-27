@@ -210,6 +210,27 @@ export function isInstagramUrl(url: string): boolean {
   }
 }
 
+/**
+ * Pull the first web link out of what another app shared to us.
+ *
+ * Android's share sheet hands over up to three loose strings (title, text, url)
+ * and apps disagree about which one holds the link: Instagram and YouTube put
+ * it inside `text`, often with a sentence around it ("Watch this reel …"),
+ * while Chrome fills `url`. Returns null when none of them contains a link.
+ */
+export function extractSharedUrl(
+  shared: { url?: string | null; text?: string | null; title?: string | null },
+): string | null {
+  for (const field of [shared.url, shared.text, shared.title]) {
+    const match = field?.match(/https?:\/\/[^\s<>"']+/i);
+    if (match) {
+      // Sentences end in punctuation that is not part of the link
+      return match[0].replace(/[.,;:!?)\]}]+$/, "");
+    }
+  }
+  return null;
+}
+
 export function isYouTubeUrl(url: string): boolean {
   try {
     const hostname = new URL(url).hostname.replace(/^www\./, "");

@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { ingestApi } from "@/lib/api";
-import type { IngestJobOut } from "@/lib/types";
 import { JobStatus } from "@/components/JobStatus";
-import { isYouTubeUrl, isInstagramUrl } from "@/lib/utils";
+import { PageSpinner } from "@/components/LoadingSpinner";
+import { isYouTubeUrl, isInstagramUrl, extractSharedUrl } from "@/lib/utils";
 import { LinkIcon, ArrowRightIcon } from "@heroicons/react/24/outline";
 
 function SiteFavicon({ domain, alt }: { domain: string; alt: string }) {
@@ -32,13 +32,18 @@ const SUPPORTED_SOURCES = [
   { domain: "food52.com",     label: "Food52",      text: "Food52 & most recipe blogs" },
 ];
 
-export default function AddPage() {
+function AddPageContent() {
   const router = useRouter();
-  const { getToken } = useAuth();
+  const searchParams = useSearchParams();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
   const [url, setUrl] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sharedFromApp, setSharedFromApp] = useState(false);
+  // Android's share sheet opens /add?title=…&text=…&url=…  Handle it once only,
+  // even if React re-runs the effect (Strict Mode, query string being cleared).
+  const shareHandled = useRef(false);
 
   const isYT = isYouTubeUrl(url);
   const isIG = isInstagramUrl(url);
@@ -46,22 +51,51 @@ export default function AddPage() {
     try { new URL(url); return true; } catch { return false; }
   })();
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!isValidUrl) return;
+  const startImport = useCallback(async (target: string) => {
     setSubmitting(true);
     setError(null);
     setJobId(null);
     try {
       const token = await getToken();
-      const result = await ingestApi.start({ url }, token);
+      const result = await ingestApi.start({ url: target }, token);
       setJobId(result.job_id);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to start import");
     } finally {
       setSubmitting(false);
     }
+  }, [getToken]);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isValidUrl) return;
+    void startImport(url);
   }
+
+  // A link shared from Instagram, YouTube, Chrome… → import it straight away
+  useEffect(() => {
+    if (shareHandled.current || !isLoaded || !isSignedIn) return;
+
+    const shared = {
+      title: searchParams.get("title"),
+      text: searchParams.get("text"),
+      url: searchParams.get("url"),
+    };
+    if (!shared.title && !shared.text && !shared.url) return;
+
+    shareHandled.current = true;
+    // Drop the query string so a refresh or Back doesn't import it again
+    router.replace("/add");
+
+    const link = extractSharedUrl(shared);
+    if (!link) {
+      setError("No link found in what you shared.");
+      return;
+    }
+    setUrl(link);
+    setSharedFromApp(true);
+    void startImport(link);
+  }, [isLoaded, isSignedIn, searchParams, router, startImport]);
 
   function handleDone(recipeId: number) {
     router.push(`/recipe/${recipeId}`);
@@ -118,6 +152,12 @@ export default function AddPage() {
           </div>
         )}
 
+        {sharedFromApp && !error && (
+          <p className="text-xs text-muted-foreground">
+            Shared from another app — importing now.
+          </p>
+        )}
+
         {error && (
           <p className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">
             {error}
@@ -171,5 +211,14 @@ export default function AddPage() {
         </div>
       )}
     </div>
+  );
+}
+
+// useSearchParams() needs a Suspense boundary in Next 14 (same pattern as recipes/page.tsx)
+export default function AddPage() {
+  return (
+    <Suspense fallback={<PageSpinner />}>
+      <AddPageContent />
+    </Suspense>
   );
 }
